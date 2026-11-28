@@ -17,6 +17,23 @@ For the underlying spec — what's in an envelope, what gets hashed in what orde
 The same spec ships in this repo's sibling: the [.NET SDK at sigill-dotnet](https://github.com/sigill-ai/sigill-dotnet).
 Identical test vectors, byte-compatible output.
 
+**Open format, operated platform.** The envelope format, the canonicalization rules and
+the test vectors are open, and sealed evidence verifies with standard tooling, without
+Sigill. What the [Sigill platform](https://sigill.ai) operates behind this SDK is the
+part that is expensive to run yourself:
+
+- **Timestamps** from several RFC 3161 authorities with automatic failover, qualified
+  (eIDAS) where your plan includes them — see [Pinning a specific TSA](#pinning-a-specific-tsa).
+- **Advanced electronic seals** (CAdES, JAdES, PAdES) with your organisation's
+  certificate or the Sigill Platform Seal.
+- **An evidence store** that keeps a renewal horizon, verification history and custody
+  log for every seal and stamp — see [Evidence lifecycle](#evidence-lifecycle-tags-ci-gates-and-audit-packages).
+- **Audit packages** a third party can verify offline.
+
+**Already have your own logs?** You don't need to adopt the envelope. Seal the files
+you already write: [JAdES for JSON and JSONL](#jades-sealing-for-json),
+[CAdES for anything else](#cades-document-sealing).
+
 ## Install
 
 ```bash
