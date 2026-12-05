@@ -315,9 +315,10 @@ def _retryable(resp: httpx.Response) -> bool:
         return True
     if resp.status_code == 409:
         try:
-            return resp.json().get("code") == "idempotency_in_progress"
+            problem = resp.json()
         except ValueError:
             return False
+        return isinstance(problem, dict) and problem.get("code") == "idempotency_in_progress"
     return False
 
 
@@ -660,10 +661,11 @@ class SigillClient:
         later by a timestamped successor, such as the steps of an agent run.
 
         With ``idempotency_key`` a transient failure (no answer, a timeout,
-        408, 429, 5xx, or the same request still sealing) is retried with the
-        same key for up to about 10 seconds; the service answers a repeat with
-        the seal it already issued, so a retry never produces a second
-        signature (agent profiles common §6.2).
+        408, 429, 5xx, or the same request still sealing) is repeated with the
+        same key: up to 5 attempts with about 10 seconds of waiting between
+        them in all. The service answers a repeat with the seal it recorded,
+        so a repeat never produces a second signature (agent profiles common
+        §6.2).
 
         :raises SigillError: on invalid digests, reserved or duplicate URIs
             (before any network call), or an API error.
@@ -706,16 +708,17 @@ class SigillClient:
             return self._http.post(path, json=body)
         waited = 0.0
         for attempt in range(len(_SEAL_RETRY_DELAYS) + 1):
+            error: Exception | None = None
             try:
                 resp = self._http.post(path, json=body, headers={"Idempotency-Key": key})
                 if not _retryable(resp):
                     return resp
                 delay = _retry_after(resp)
-            except (httpx.TimeoutException, httpx.TransportError):
-                resp, delay = None, None
+            except (httpx.TimeoutException, httpx.TransportError) as e:
+                resp, delay, error = None, None, e
             if attempt == len(_SEAL_RETRY_DELAYS) or waited >= _SEAL_RETRY_BUDGET:
                 if resp is None:
-                    raise
+                    raise error  # type: ignore[misc]
                 return resp
             delay = min(delay if delay is not None else _SEAL_RETRY_DELAYS[attempt], _SEAL_RETRY_BUDGET - waited)
             _retry_sleep(delay)

@@ -848,6 +848,22 @@ def test_repeats_give_up_after_a_bounded_wait_and_then_the_chain_breaks(no_retry
     assert verify_agent_run(run.to_bundle(), stub_verify).verdict == "run_open"
 
 
+def test_a_connection_that_keeps_failing_raises_its_own_error(no_retry_wait) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectTimeout("no route", request=request)
+    with pytest.raises(httpx.ConnectTimeout):
+        _client(handler).sign_object_hashes("ab" * 32, [], CERT, idempotency_key="k")
+    assert len(no_retry_wait) == 4
+
+
+def test_an_unreadable_conflict_is_not_repeated(no_retry_wait) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(409, json=["not", "an", "object"])
+    with pytest.raises(SigillError, match="409"):
+        _client(handler).sign_object_hashes("ab" * 32, [], CERT, idempotency_key="k")
+    assert no_retry_wait == []
+
+
 def test_a_refused_key_is_not_repeated(no_retry_wait) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(409, json={"code": "idempotency_key_reused"})

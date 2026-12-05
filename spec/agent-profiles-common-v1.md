@@ -236,16 +236,18 @@ on its own.
 ### 6.2 Repeating a seal request
 
 A producer that gets no answer, a timeout, HTTP 408, 429 or 5xx, or a 409
-`idempotency_in_progress` cannot tell whether its artifact was sealed. It MAY
-repeat the identical request with an `Idempotency-Key` header, the same key for
-every repeat of that artifact and a different key for every artifact
-(`sigill-agent:` + the envelope's SHA-256 hex is one such key). The sealing
-service answers a repeat with the seal it issued for the first request, or
-issues exactly one seal if none was issued, and refuses the key for any other
-request (409 `idempotency_key_reused`). Repeats are short and bounded (the SDKs
-stop after about 10 seconds); a key is remembered for 24 hours. A producer never
-continues the chain with a signature other than the one the service returned
-for that artifact.
+`idempotency_in_progress` cannot tell whether its artifact was sealed. A
+producer that sends an `Idempotency-Key` header with the artifact's **first**
+seal request MAY repeat the identical request with the same key; every artifact
+has its own key (`sigill-agent:` + the envelope's SHA-256 hex is one such key).
+The sealing service answers a repeat with the seal it recorded for that key, or
+records one seal if none was recorded; it refuses the key for any other request
+or caller (409 `idempotency_key_reused`). A repeat is still checked like a first
+request, so it can be refused when the certificate or the caller's permission
+changed meanwhile. Repeats are short and bounded (the SDKs make up to 5 attempts
+with about 10 seconds of waiting between them); a key is remembered for 24
+hours. A producer never continues the chain with a signature other than the one
+the service returned for that artifact.
 
 ## 7. The bundle
 

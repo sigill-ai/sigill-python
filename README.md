@@ -505,8 +505,9 @@ What to know:
   `run_end`, Control Artifact and pre-sealed control set.
 - **Persist as you go.** `on_artifact_sealed` runs after each artifact is
   sealed, in order. A transient sealing failure (a timeout, 408, 429, 5xx) is
-  repeated with the same idempotency key for up to about 10 seconds and gets
-  the seal that was issued, never a second one (spec common §6.2). A failure
+  repeated with the same idempotency key (up to 5 attempts, about 10 seconds of
+  waiting in all) and gets the seal that was recorded, never a second one
+  (spec common §6.2). A failure
   that persists stops the chain; the partial bundle (`run.to_bundle()`)
   verifies as open or invalid, never as finalized.
 - **Bring your own verifier.** `verify_agent_run(bundle, verifier)` accepts any
