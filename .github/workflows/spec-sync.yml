@@ -1,0 +1,40 @@
+name: Spec in sync
+
+# spec/ is the shared standard of both SDKs and must be byte-identical in sigill-python and sigill-dotnet.
+# A change that touches it lands as a pair of branches with the same name, one in each repository; until the
+# other half exists this check compares with the other repository's main and fails on the difference, and main
+# stays red from the first merge of a pair until the second.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  spec-sync:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pick the other SDK branch
+        id: other
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          if git ls-remote --exit-code --heads https://github.com/sigill-ai/sigill-dotnet.git "refs/heads/$BRANCH" >/dev/null; then
+            echo "ref=$BRANCH" >> "$GITHUB_OUTPUT"
+          else
+            echo "ref=main" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        with:
+          repository: sigill-ai/sigill-dotnet
+          ref: ${{ steps.other.outputs.ref }}
+          path: other
+      - name: Compare spec/
+        env:
+          OTHER_REF: ${{ steps.other.outputs.ref }}
+        run: |
+          echo "Comparing with sigill-ai/sigill-dotnet@$OTHER_REF"
+          diff -r spec other/spec

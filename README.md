@@ -504,8 +504,12 @@ What to know:
   signed over its own envelope, timestamped, intact, and bound to this run's
   `run_end`, Control Artifact and pre-sealed control set.
 - **Persist as you go.** `on_artifact_sealed` runs after each artifact is
-  sealed, in order. A sealing failure stops the chain; the partial bundle
-  (`run.to_bundle()`) verifies as open or invalid, never as finalized.
+  sealed, in order. A transient sealing failure (a timeout, 408, 429, 5xx) is
+  repeated with the same idempotency key (up to 5 attempts, about 10 seconds of
+  waiting in all) and gets the seal that was recorded, never a second one
+  (spec common §6.2). A failure
+  that persists stops the chain; the partial bundle (`run.to_bundle()`)
+  verifies as open or invalid, never as finalized.
 - **Bring your own verifier.** `verify_agent_run(bundle, verifier)` accepts any
   callable `(signature, digests) -> BlindObjectsVerdict`; `remote_verifier(client)`
   is the blind endpoint used above.

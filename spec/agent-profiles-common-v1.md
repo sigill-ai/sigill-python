@@ -205,7 +205,9 @@ their `urn:uuid:` forms (§1, §7).
 2. An artifact whose timestamp is required MUST be sealed with one. If the
    sealing service returns none, the producer MUST treat the run as failed.
 3. After any sealing failure the producer MUST NOT continue the chain; the
-   run then verifies as `run_open` or `run_invalid`, never as finalized.
+   run then verifies as `run_open` or `run_invalid`, never as finalized. A
+   request repeated under §6.2 is not a failure until its repeats give up: the
+   seal it returns is the seal of the artifact, and the chain goes on with it.
 4. A producer SHOULD validate every envelope against §1–§4 before sealing it,
    so it never seals an artifact its own verifier would reject. Producer
    extension data never uses the profile's own member names.
@@ -230,6 +232,22 @@ on its own.
   retry, and may deliver a stored bundle later.
 - A delivery failure is not a sealing failure: it is not a failure under §6 rule 3, the
   chain goes on, and the sealed artifacts remain the evidence.
+
+### 6.2 Repeating a seal request
+
+A producer that gets no answer, a timeout, HTTP 408, 429 or 5xx, or a 409
+`idempotency_in_progress` cannot tell whether its artifact was sealed. A
+producer that sends an `Idempotency-Key` header with the artifact's **first**
+seal request MAY repeat the identical request with the same key; every artifact
+has its own key (`sigill-agent:` + the envelope's SHA-256 hex is one such key).
+The sealing service answers a repeat with the seal it recorded for that key, or
+records one seal if none was recorded; it refuses the key for any other request
+or caller (409 `idempotency_key_reused`). A repeat is still checked like a first
+request, so it can be refused when the certificate or the caller's permission
+changed meanwhile. Repeats are short and bounded (the SDKs make up to 5 attempts
+with about 10 seconds of waiting between them); a key is remembered for 24
+hours. A producer never continues the chain with a signature other than the one
+the service returned for that artifact.
 
 ## 7. The bundle
 
