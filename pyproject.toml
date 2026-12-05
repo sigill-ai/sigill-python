@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "sigill-sdk"
-version = "0.16.2"
+version = "0.16.3"
 description = "Seal and verify AI evidence and agent runs with Sigill: RFC 3161 timestamps, signed run records, policy enforcement and its independent evaluation."
 readme = "README.md"
 requires-python = ">=3.9"
