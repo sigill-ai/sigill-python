@@ -91,7 +91,8 @@ def test_uploads_in_chain_order_with_the_guards_record_and_the_halted_run_end() 
     assert index.uploads[-1]["envelope"]["step"]["runDisposition"] == "halted"
     for u, a in zip(index.uploads, [bundle.control_artifact, *bundle.artifacts]):
         assert (u["envelope"], u["signature"], u["objectDigests"]) == (a.envelope, a.signature, a.object_digests)
-        assert "controlSet" not in u and 9.0 < u["_timeout"] <= 10.0
+        # deadline - monotonic() can exceed 10 by float rounding (large monotonic values on Windows)
+        assert "controlSet" not in u and 9.0 < u["_timeout"] <= 10.0 + 1e-6
     assert run.delivery.__dict__ == {"status": "delivered", "delivered": 7, "pending": 0, "run_id": RID,
                                      "error": None}
 
