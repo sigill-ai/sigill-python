@@ -447,7 +447,14 @@ class StubSealer:
 
     def __init__(self) -> None:
         self.requests: list[dict] = []
+        self.keys: list[str | None] = []
         self.fail_on_call = -1
+        self.fail_status = 400
+        """A refusal by default; 503 makes the failure transient, so the client repeats it (§6.2)."""
+        self.fail_always = False
+        self.timeout_after_issue_on_call = -1
+        self.issued: dict[str, httpx.Response] = {}
+        """What the service issued per Idempotency-Key: a repeat gets the same seal back (§6.2)."""
         self.drop_timestamps = False
         self.cert = CERT_A
         self.omit_signer = False
@@ -457,19 +464,29 @@ class StubSealer:
     def __call__(self, request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/seal/sign-hashes"
         body = json.loads(request.content)
+        key = request.headers.get("Idempotency-Key")
         self.requests.append(body)
-        if len(self.requests) - 1 == self.fail_on_call:
-            return httpx.Response(503, text="busy")
+        self.keys.append(key)
+        call = len(self.requests) - 1
+        if key in self.issued:
+            return self.issued[key]
+        if call == self.fail_on_call or (self.fail_always and call >= max(self.fail_on_call, 0)):
+            return httpx.Response(self.fail_status, text="busy")
         stamp = body.get("timestamp", True) and not self.drop_timestamps
         sig = stub_sign(body["envelopeHashHex"],
                         [(o["uri"], o["hashHex"], o.get("contentType")) for o in body["objects"]],
                         body.get("envelopeContentType"), timestamp=stamp, gen_time=self.gen_time(), cert=self.cert,
                         with_signer=not self.omit_signer)
-        return httpx.Response(200, json={
+        resp = httpx.Response(200, json={
             "signature": sig, "operationId": "0be049c7-0000-0000-0000-000000000000",
             "format": "jades-b-t" if stamp else "jades-b-b", "timestampedBy": "Stub TSA" if stamp else None,
             "qualified": False, "pqc": False,
         })
+        if key is not None:
+            self.issued[key] = resp
+        if call == self.timeout_after_issue_on_call:
+            raise httpx.ReadTimeout("the answer was lost", request=request)
+        return resp
 
 
 CERT = "11111111-2222-3333-4444-555555555555"
@@ -775,7 +792,7 @@ def test_every_events_cadence_stamps_the_nth_event() -> None:
 
 def test_sealing_failure_breaks_the_chain_and_the_bundle_is_never_finalized() -> None:
     sealer = StubSealer()
-    sealer.fail_on_call = 2  # control, run_start, then the tool call fails
+    sealer.fail_on_call = 2  # control, run_start, then the tool call is refused
     run = _start(_client(sealer))
     with pytest.raises(SigillError):
         run.record_tool_call("lookup_ticket", b"{}")
@@ -785,6 +802,70 @@ def test_sealing_failure_breaks_the_chain_and_the_bundle_is_never_finalized() ->
     with pytest.raises(RuntimeError):
         run.finish()
     assert verify_agent_run(run.to_bundle(), stub_verify).verdict == "run_open"
+
+
+@pytest.fixture
+def no_retry_wait(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    waits: list[float] = []
+    monkeypatch.setattr("sigill_sdk._client._retry_sleep", waits.append)
+    return waits
+
+
+def test_a_transient_sealing_failure_is_repeated_with_the_same_key_and_the_chain_goes_on(no_retry_wait) -> None:
+    sealer = StubSealer()
+    sealer.fail_on_call, sealer.fail_status = 2, 503  # the tool call's first attempt answers 503
+    run = _start(_client(sealer))
+    run.record_tool_call("lookup_ticket", b"{}")
+    run.finish()
+    assert not run.is_broken
+    assert sealer.requests[2] == sealer.requests[3] and sealer.keys[2] == sealer.keys[3]
+    assert len({k for k in sealer.keys}) == len(sealer.keys) - 1  # one key per artifact, repeated once
+    assert all(k and k.startswith("sigill-agent:") for k in sealer.keys)
+    assert no_retry_wait == [0.5]
+    assert verify_agent_run(run.to_bundle(), stub_verify).verdict == "run_finalized"
+
+
+def test_a_lost_answer_gets_the_issued_seal_back_never_a_second_signature(no_retry_wait) -> None:
+    sealer = StubSealer()
+    sealer.timeout_after_issue_on_call = 2  # issued, but the answer never arrives
+    sealed = []
+    run = _start(_client(sealer), on_artifact_sealed=sealed.append)
+    run.record_tool_call("lookup_ticket", b"{}")
+    run.finish()
+    assert sealer.keys[2] == sealer.keys[3]
+    assert sealed[2].signature == sealer.issued[sealer.keys[2]].json()["signature"]
+    assert verify_agent_run(run.to_bundle(), stub_verify).verdict == "run_finalized"
+
+
+def test_repeats_give_up_after_a_bounded_wait_and_then_the_chain_breaks(no_retry_wait) -> None:
+    sealer = StubSealer()
+    sealer.fail_on_call, sealer.fail_status, sealer.fail_always = 2, 503, True
+    run = _start(_client(sealer))
+    with pytest.raises(SigillError, match="503"):
+        run.record_tool_call("lookup_ticket", b"{}")
+    assert run.is_broken
+    assert sum(no_retry_wait) <= 10.0 and len(sealer.requests) == 2 + 5
+    assert verify_agent_run(run.to_bundle(), stub_verify).verdict == "run_open"
+
+
+def test_a_refused_key_is_not_repeated(no_retry_wait) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(409, json={"code": "idempotency_key_reused"})
+    client = _client(handler)
+    with pytest.raises(SigillError, match="409"):
+        client.sign_object_hashes("ab" * 32, [], CERT, idempotency_key="k")
+    assert no_retry_wait == []
+
+
+def test_without_a_key_nothing_is_repeated(no_retry_wait) -> None:
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.headers.get("Idempotency-Key"))
+        return httpx.Response(503, text="busy")
+    with pytest.raises(SigillError):
+        _client(handler).sign_object_hashes("ab" * 32, [], CERT)
+    assert calls == [None] and no_retry_wait == []
 
 
 def test_required_timestamp_missing_fails_the_event() -> None:

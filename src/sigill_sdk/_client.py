@@ -304,6 +304,30 @@ class _IndexAnswer(NamedTuple):
     answered: bool = True   # False: no answer (a transport failure, or the deadline passed)
 
 
+# Retries of an idempotent seal (agent profiles common §6.2): short, bounded, never a second signature.
+_SEAL_RETRY_DELAYS = (0.5, 1.0, 2.0, 4.0)
+_SEAL_RETRY_BUDGET = 10.0
+_retry_sleep = time.sleep
+
+
+def _retryable(resp: httpx.Response) -> bool:
+    if resp.status_code in (408, 429, 500, 502, 503, 504):
+        return True
+    if resp.status_code == 409:
+        try:
+            return resp.json().get("code") == "idempotency_in_progress"
+        except ValueError:
+            return False
+    return False
+
+
+def _retry_after(resp: httpx.Response) -> float | None:
+    try:
+        return min(float(resp.headers.get("Retry-After", "")), 5.0)
+    except ValueError:
+        return None
+
+
 class SigillClient:
     """Concrete implementation of ISigillAiEvidenceClient.
 
@@ -618,6 +642,7 @@ class SigillClient:
         reminders: str | None = None,
         reminder_days: int | None = None,
         timestamp: bool = True,
+        idempotency_key: str | None = None,
         _reused_uris: frozenset[str] | None = None,
     ) -> SignHashesResult:
         """Sign a multi-object record by digests — the profile-agnostic tier
@@ -633,6 +658,12 @@ class SigillClient:
 
         ``timestamp=False`` seals B-B (signature only), for records anchored
         later by a timestamped successor, such as the steps of an agent run.
+
+        With ``idempotency_key`` a transient failure (no answer, a timeout,
+        408, 429, 5xx, or the same request still sealing) is retried with the
+        same key for up to about 10 seconds; the service answers a repeat with
+        the seal it already issued, so a retry never produces a second
+        signature (agent profiles common §6.2).
 
         :raises SigillError: on invalid digests, reserved or duplicate URIs
             (before any network call), or an API error.
@@ -652,7 +683,7 @@ class SigillClient:
             timestamp=timestamp,
             reused_uris=_reused_uris,
         )
-        resp = self._http.post("/seal/sign-hashes", json=body)
+        resp = self._post_idempotent("/seal/sign-hashes", body, idempotency_key)
         if resp.status_code >= 400:
             raise SigillError(f"Blind sealing failed ({resp.status_code}): {resp.text}")
         raw = resp.json()
@@ -668,6 +699,28 @@ class SigillClient:
             pqc=bool(raw.get("pqc")),
             raw=raw,
         )
+
+    def _post_idempotent(self, path: str, body: dict, key: str | None) -> httpx.Response:
+        """POST once, or with an idempotency key, retry transient failures with the same key and body."""
+        if key is None:
+            return self._http.post(path, json=body)
+        waited = 0.0
+        for attempt in range(len(_SEAL_RETRY_DELAYS) + 1):
+            try:
+                resp = self._http.post(path, json=body, headers={"Idempotency-Key": key})
+                if not _retryable(resp):
+                    return resp
+                delay = _retry_after(resp)
+            except (httpx.TimeoutException, httpx.TransportError):
+                resp, delay = None, None
+            if attempt == len(_SEAL_RETRY_DELAYS) or waited >= _SEAL_RETRY_BUDGET:
+                if resp is None:
+                    raise
+                return resp
+            delay = min(delay if delay is not None else _SEAL_RETRY_DELAYS[attempt], _SEAL_RETRY_BUDGET - waited)
+            _retry_sleep(delay)
+            waited += delay
+        raise AssertionError("unreachable")  # pragma: no cover
 
     # ---------------------------------------------------- verify_evidence_v2
 

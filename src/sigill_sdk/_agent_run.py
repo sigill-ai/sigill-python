@@ -115,8 +115,14 @@ def _seal(client: Any, envelope: dict, digests: Sequence[SignedObjectDigest], pr
           certificate_id: str, *, timestamp: bool, qualified: bool, reused_uris: frozenset[str] | None = None) -> Any:
     # No operation label: only digests, opaque URIs and content types reach the sealing service (§6).
     extra = {"_reused_uris": reused_uris} if reused_uris else {}
+    envelope_hash = hash_bytes(canonicalize(envelope))
+    from sigill_sdk._client import SigillClient  # here: the client module imports this one
+    if isinstance(client, SigillClient):
+        # One key per artifact (§6.2): a retried seal is the same seal, so the chain never forks. Other clients
+        # keep their own signature.
+        extra["idempotency_key"] = f"sigill-agent:{envelope_hash}"
     return client.sign_object_hashes(
-        hash_bytes(canonicalize(envelope)),
+        envelope_hash,
         list(digests),
         str(certificate_id),
         envelope_content_type=profile_content_type,

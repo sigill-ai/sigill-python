@@ -205,7 +205,9 @@ their `urn:uuid:` forms (§1, §7).
 2. An artifact whose timestamp is required MUST be sealed with one. If the
    sealing service returns none, the producer MUST treat the run as failed.
 3. After any sealing failure the producer MUST NOT continue the chain; the
-   run then verifies as `run_open` or `run_invalid`, never as finalized.
+   run then verifies as `run_open` or `run_invalid`, never as finalized. A
+   request repeated under §6.2 is not a failure until its repeats give up: the
+   seal it returns is the seal of the artifact, and the chain goes on with it.
 4. A producer SHOULD validate every envelope against §1–§4 before sealing it,
    so it never seals an artifact its own verifier would reject. Producer
    extension data never uses the profile's own member names.
@@ -230,6 +232,20 @@ on its own.
   retry, and may deliver a stored bundle later.
 - A delivery failure is not a sealing failure: it is not a failure under §6 rule 3, the
   chain goes on, and the sealed artifacts remain the evidence.
+
+### 6.2 Repeating a seal request
+
+A producer that gets no answer, a timeout, HTTP 408, 429 or 5xx, or a 409
+`idempotency_in_progress` cannot tell whether its artifact was sealed. It MAY
+repeat the identical request with an `Idempotency-Key` header, the same key for
+every repeat of that artifact and a different key for every artifact
+(`sigill-agent:` + the envelope's SHA-256 hex is one such key). The sealing
+service answers a repeat with the seal it issued for the first request, or
+issues exactly one seal if none was issued, and refuses the key for any other
+request (409 `idempotency_key_reused`). Repeats are short and bounded (the SDKs
+stop after about 10 seconds); a key is remembered for 24 hours. A producer never
+continues the chain with a signature other than the one the service returned
+for that artifact.
 
 ## 7. The bundle
 
