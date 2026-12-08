@@ -45,6 +45,9 @@ dependencies = [
     "asn1crypto>=1.5",
 ]
 
+[project.scripts]
+sigill-mcp-gateway = "sigill_sdk._mcp_gateway:main"
+
 [project.optional-dependencies]
 # The policy engine host (CedarEngine). Pinned to the Wasmtime major the bundled Cedar module was checked with
 # (50.0.1): another major is another runtime, not yet checked against the module.

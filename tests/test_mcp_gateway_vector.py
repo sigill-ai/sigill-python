@@ -1,22 +1,23 @@
 """Vector 16 (spec/agent-mcp-gateway-v1.md): what the SDK can already check — strict parsing with the SDK's own
 strict parser, tool-id reading with the spec's pattern, and the digests the gateway hands the guard with the SDK's
-canonicalizer. Checks that need the gateway itself are pending until it exists (phase 2)."""
+canonicalizer; and (phase 2) the gateway's own functions: tool ids, kept and dropped entries, the client's tools/list,
+the pin output, argument and result bytes, refusals and the gateway's own answers. The end-to-end behaviour is in
+test_mcp_gateway.py."""
 from __future__ import annotations
 
 import json
 import re
 
 import pytest
+from conftest import VECTORS_DIR
 
+from sigill_sdk import _mcp_gateway as gw
 from sigill_sdk._agent_policy import _strict_json
 from sigill_sdk._canonical import canonicalize, hash_bytes
-
-from conftest import VECTORS_DIR
 
 V16 = VECTORS_DIR / "16-mcp-gateway"
 CASES = json.loads((V16 / "cases.json").read_text(encoding="utf-8"))
 EXPECTED = json.loads((V16 / "expected.json").read_text(encoding="utf-8"))
-PENDING = "pending phase 2: needs the gateway (spec/agent-mcp-gateway-v1.md)"
 TOOL_ID = re.compile(r"mcp__([A-Za-z0-9]+(?:[_-][A-Za-z0-9]+)*)__([A-Za-z0-9_.-]{1,128})")
 
 
@@ -91,7 +92,84 @@ def test_result_bytes_are_jcs_of_the_result_or_error_member(case: dict) -> None:
     assert hash_bytes(canonical) == want["resultSha256"]
 
 
-@pytest.mark.skip(reason=PENDING)
-def test_dropped_entries_client_list_pin_format_refusals_and_gateway_answers() -> None:
-    """The client's tools/list (§4.4), pin formatting (§10.2), refusals (§7) and the gateway's own answers (§3.4)
-    are checked against expected.json once the gateway is implemented."""
+# ── Phase 2: the gateway's own functions ──────────────────────────────────────────────────────────────────────
+
+
+def test_tool_ids_with_the_gateway_functions() -> None:
+    for p in EXPECTED["toolIds"]["pairs"]:
+        assert gw.tool_id(p["server"], p["tool"]) == p["toolId"]
+    for p in EXPECTED["toolIds"]["parse"]:
+        want = None if p.get("invalid") else (p["server"], p["tool"])
+        assert gw.parse_tool_id(p["toolId"]) == want, p["toolId"]
+    assert not any(gw.valid_server_name(s) for s in CASES["toolIds"]["invalidServers"])
+    assert not any(gw.valid_tool_name(n) for n in CASES["toolIds"]["invalidTools"])
+
+
+def _lists() -> tuple[list, list, list]:
+    """(definitions, dropped, failed servers) as the gateway computes them from each server's tools/list."""
+    definitions, dropped, failed = [], [], []
+    for server in CASES["servers"]:
+        try:
+            kept, gone = gw.list_entries(_strict_json((V16 / "tools-list" / f"{server}.json").read_bytes()))
+        except ValueError:
+            failed.append(server)
+            continue
+        dropped += [{"server": server, "index": i, "reason": r} for i, r in gone]
+        definitions += [{"server": server, "index": i, "toolId": gw.tool_id(server, e["name"]),
+                         "canonical": canonicalize(e).decode("utf-8"), "definitionSha256": hash_bytes(canonicalize(e))}
+                        for i, e in kept]
+    return definitions, dropped, failed
+
+
+def test_kept_and_dropped_entries_failed_lists_and_the_client_list() -> None:
+    definitions, dropped, failed = _lists()
+    assert (definitions, dropped, failed) == (EXPECTED["definitions"], EXPECTED["dropped"], EXPECTED["failedServers"])
+    tools = [{**e, "name": gw.tool_id(s, e["name"])} for s in CASES["servers"] if s not in failed
+             for _, e in gw.list_entries(json.loads((V16 / "tools-list" / f"{s}.json").read_bytes()))[0]]
+    assert canonicalize({"tools": tools}) == EXPECTED["clientToolsListResult"].encode("utf-8")
+    for case in CASES["invalidLists"]:
+        with pytest.raises(ValueError):
+            gw.list_entries(_strict_json(case["text"].encode("utf-8")))
+
+
+def test_pin_output_is_exact() -> None:
+    tools = [(d["toolId"], _tools(d["server"])[d["index"]]) for d in EXPECTED["definitions"]]
+    assert gw.pin_output(tools) == (V16 / "pin-output.txt").read_bytes()
+    assert gw.pin_output([]) == b"[\n\n]\n"
+
+
+@pytest.mark.parametrize("case", CASES["arguments"], ids=lambda c: c["name"])
+def test_argument_bytes_with_the_gateway_function(case: dict) -> None:
+    want = next(a for a in EXPECTED["arguments"] if a["name"] == case["name"])
+    params = {} if case["text"] is None else {"arguments": _strict_json(case["text"].encode("utf-8"))}
+    assert gw.argument_bytes(params) == want["canonical"].encode("utf-8")
+
+
+@pytest.mark.parametrize("case", CASES["results"], ids=lambda c: c["name"])
+def test_result_bytes_with_the_gateway_function(case: dict) -> None:
+    want = next(r for r in EXPECTED["results"] if r["name"] == case["name"])
+    got = gw.result_bytes(_strict_json(case["text"].encode("utf-8")))
+    assert got == (None if want.get("invalid") else want["canonical"].encode("utf-8"))
+
+
+@pytest.mark.parametrize("case", CASES["refusals"], ids=lambda c: c["name"])
+def test_refusals(case: dict) -> None:
+    want = next(r for r in EXPECTED["refusals"] if r["name"] == case["name"])["message"]
+    got = gw.refusal(case["id"], case["reason"], case.get("rules"), case["runHalted"])
+    assert canonicalize(got) == canonicalize(want)
+
+
+@pytest.mark.parametrize("case", CASES["gatewayAnswers"]["lines"], ids=lambda c: c["name"])
+def test_gateway_answers(case: dict) -> None:
+    """§3.2–§3.4 in the gateway's order: the line, then the answers that need no server, then the tools/call
+    checks against the kept entries (every configured server running)."""
+    want = next(a for a in EXPECTED["gatewayAnswers"] if a["name"] == case["name"])["message"]
+    known = {d["toolId"]: d for d in EXPECTED["definitions"]}
+    answer, msg = gw.read_client_line(case["line"].encode("utf-8"), CASES["gatewayAnswers"]["outstanding"])
+    if msg is not None and "id" in msg:
+        answer = gw.own_answer(msg, CASES["gatewayVersion"])
+        if answer is None:
+            assert msg["method"] == "tools/call", "tools/list without a cursor is answered under §4.4"
+            answer, entry = gw.call_answer(msg, lambda s, t: known.get(gw.tool_id(s, t), "unknown"))
+            assert answer is not None, "every tools/call line of the vector is answered by the gateway itself"
+    assert (None if answer is None else canonicalize(answer)) == (None if want is None else canonicalize(want))
