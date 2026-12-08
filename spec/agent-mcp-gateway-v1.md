@@ -75,6 +75,8 @@ A line that breaks them is not a message:
   of a request the gateway has outstanding with that server, that request fails at once
   (§3.6).
 
+A line longer than 16 MiB (16 777 216 bytes, not counting its newline) is not parsed. From the client it is answered with a Parse error (-32700, id null). From a server it is discarded and logged; the requests outstanding at that server are not failed by it.
+
 ### 3.3 Ids and kinds of messages
 
 A **valid id** is a string without lone surrogates, or a number whose value is an integer

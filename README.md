@@ -795,6 +795,94 @@ no record; that the sealed configuration is the one the runtime used; that a ref
 not run outside the recorded run; who the agent is (`agent.id` is the producer's own name);
 anything after the evaluated prefix ([§8](spec/control-evaluation-v3.md)).
 
+### MCP gateway: guard an agent you did not build
+
+Most agents reach their tools through the Model Context Protocol (MCP), and their code is not
+yours to change. `sigill-mcp-gateway` puts the same guard between such an agent and its MCP
+servers ([Agent MCP Gateway v1](spec/agent-mcp-gateway-v1.md)): the agent's MCP client launches
+the gateway as its only MCP server, the gateway launches your servers, and every tool call is
+sealed and decided by the guard, and forwarded only when allowed. A denied call never reaches
+the server. Every response the client receives from a server is sealed first, and is the sealed
+bytes.
+
+```bash
+pip install 'sigill-sdk[policy]'      # run needs the Cedar engine
+```
+
+The configuration (`gateway.json`; relative paths are relative to its directory):
+
+```json
+{
+  "configVersion": "1",
+  "certificateId": "<seal certificate id>",
+  "agent": { "id": "urn:example:agent:support", "version": "1.4.0" },
+  "controlSet": "control-set.json",
+  "configuration": { "instruction-set": "prompts/system.txt" },
+  "deliver": true,
+  "callTimeoutSeconds": 300,
+  "servers": [
+    { "name": "fs", "command": "npx", "args": ["-y", "<filesystem server package>", "/srv/data"] },
+    { "name": "crm", "command": "crm-mcp", "env": { "CRM_REGION": "eu" } }
+  ]
+}
+```
+
+Also accepted: `baseUrl` (https; http only to a loopback host), `activity` (default
+`mcp-session`), `timestampPolicy`, `qualified` and `disclosePolicy` — spec §9. The control set
+must be a [Control Set v2](spec/agent-policy-control-set-v2.md) document. The API key is read
+from `SIGILL_API_KEY` only, and is never passed to the servers.
+
+A server's `command` with a `/` (or on Windows a `\`) is a path, relative to the configuration's
+directory. A bare name is looked up in the absolute directories of `PATH` only, never in the
+working directory; on Unix the file must be executable. On Windows `PATHEXT` is tried for a name
+without an extension, and a `.bat` or `.cmd` file is never found by name: `npx` is `npx.cmd`
+there, so write `"command": "cmd", "args": ["/c", "npx", ...]` or give the full path.
+
+Tools are named `mcp__<server>__<tool>` everywhere Sigill sees them: in the list the client
+gets, in each sealed `tool_call`, and as the `Tool` entity in the control set. To pin the
+servers' tool definitions, run
+
+```bash
+sigill-mcp-gateway pin --config gateway.json > tools.json
+```
+
+which starts each server, lists its tools and prints one `Tool` entity per tool with the
+SHA-256 of its whole definition (description included). Paste them into `cedar.entities`, add
+`consequential`, tool groups and rules, and get the control set approved. A server that later
+changes a pinned definition gets every call of that tool refused (`tool_changed`) until the
+control set carries the new digest.
+
+Then point the agent's MCP client at the gateway, for example:
+
+```json
+{ "mcpServers": { "sigill": { "command": "sigill-mcp-gateway",
+    "args": ["run", "--config", "/path/to/gateway.json"],
+    "env": { "SIGILL_API_KEY": "<tenant API key>" } } } }
+```
+
+The run starts at the first tool call and ends when the client closes the gateway's stdin
+(`completed`) or on a signal (`aborted`). A refused call is answered as a tool error the model
+can read, for example `Sigill gateway refused this tool call (rule). Denied by policy rule
+no-writes-outside-tmp. The tool was not run.`, with the reason and rule ids in
+`_meta["ai.sigill/refusal"]`. If Sigill cannot be reached, calls are refused (`unavailable`)
+and nothing is forwarded. Only digests and envelope metadata leave the machine: arguments,
+results, definitions and configuration files stay local; tool ids (server and tool names) are
+metadata, so keep personal data out of them.
+
+What v1 covers, and what it does not:
+
+- Covered: `tools/list` and `tools/call` over stdio, MCP 2025-06-18, on both sides; strict
+  JSON parsing, the gateway's own request ids toward servers, an allow-list of messages, call
+  timeouts, cancellation and progress (numbers only).
+- Not covered: other transports (Streamable HTTP, SSE), other MCP versions and task-augmented
+  calls, resources, prompts, sampling, elicitation and roots (not offered and not relayed),
+  recording model calls, asking for and recording human approvals (a rule that needs a bound
+  approval denies every call), OAuth sign-in, and runs beyond 2,000 execution artifacts.
+- Only the path through the gateway is guarded: the agent must have no other way to the
+  servers. A pinned definition binds what a server declares, not what it does. Who can write
+  the configuration or the control set controls the policy; keep both, and the API key, out of
+  the agent's reach.
+
 ### Sub-agents: run trees
 
 An agent that starts sub-agents records each one as its own run, bound to the
