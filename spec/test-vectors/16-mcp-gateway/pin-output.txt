@@ -1,5 +1,5 @@
 [
-  {"attrs":{"definitionSha256":"291c908b2359a5778bde5c051ca9e80f2c6c5142cf20f2d83a72767d94e20cf3"},"parents":[],"uid":{"id":"mcp__crm-api__customers.update_address","type":"Tool"}},
+  {"attrs":{"definitionSha256":"99ef842e724accb07314c32a4a0f13227f1a5b7ffcca9b06bf7b5408bf09a805"},"parents":[],"uid":{"id":"mcp__crm-api__customers.update_address","type":"Tool"}},
   {"attrs":{"definitionSha256":"c4386c13d151f9252f5db81e00fde3778f8b983ced8452c1f0e323d4bbf44792"},"parents":[],"uid":{"id":"mcp__crm-api__issues__create","type":"Tool"}},
   {"attrs":{"definitionSha256":"772305b8fc8293cfa5e2bd0552c4f66bbe99e91e31db8ac19c8d6ed518a4ce3e"},"parents":[],"uid":{"id":"mcp__fs__read_file","type":"Tool"}},
   {"attrs":{"definitionSha256":"80f90a6649d14ae3086a4d5779bfd9390161c4c6437e4bd12dc0abc7f6f0a5a3"},"parents":[],"uid":{"id":"mcp__fs__write_file","type":"Tool"}},

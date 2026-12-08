@@ -2,8 +2,8 @@
   "tools": [
     {
       "name": "customers.update_address",
-      "title": "Kundeadresse – oppdater",
-      "description": "Literal é € 😀, escaped é € 😀, line separator  , control \u001F, tab \t, quote \", backslash \\.",
+      "title": "Kundeadresse \u2013 oppdater",
+      "description": "Literal é € 😀; escaped \u00e9 \u20AC \uD83D\uDE00; line separator \u2028; control \u001F; tab \t; slash \/; quote \"; backslash \\.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -13,7 +13,7 @@
         },
         "required": ["id"]
       },
-      "_meta": {"example.com/key-order": {"！": "fullwidth", "😀": "emoji", "é": "e-acute", "€": "euro", "a": 1, "Z": 2, "_": 3, "": 4}}
+      "_meta": {"example.com/key-order": {"\uff01": "fullwidth", "\ud83d\ude00": "emoji", "é": "e-acute", "\u20ac": "euro", "a": 1, "Z": 2, "_": 3, "": 4}}
     },
     {
       "name": "issues__create",

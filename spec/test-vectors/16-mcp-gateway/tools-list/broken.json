@@ -1,0 +1,4 @@
+{"tools": [
+  {"name": "fine", "inputSchema": {"type": "object"}},
+  {"name": "huge", "inputSchema": {"type": "integer", "maximum": 9007199254740993}}
+]}

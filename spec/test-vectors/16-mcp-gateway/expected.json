@@ -59,6 +59,11 @@
     "tool": "read"
    },
    {
+    "toolId": "mcp__fs___x",
+    "server": "fs",
+    "tool": "_x"
+   },
+   {
     "toolId": "mcp__fs",
     "invalid": true
    },
@@ -87,18 +92,45 @@
     "invalid": true
    },
    {
-    "toolId": "mcp__fs___x",
-    "server": "fs",
-    "tool": "_x"
-   },
-   {
     "toolId": "mcp__f s__x",
     "invalid": true
    },
    {
     "toolId": "mcp__fs__read file",
     "invalid": true
+   },
+   {
+    "toolId": "mcp__fs__read_file\n",
+    "invalid": true
+   },
+   {
+    "toolId": "\nmcp__fs__read_file",
+    "invalid": true
+   },
+   {
+    "toolId": "mcp__fs__read_file ",
+    "invalid": true
    }
+  ]
+ },
+ "strictJson": {
+  "accepted": [
+   "nested-exactly-64",
+   "integer-2^53-1",
+   "integral-float-within-range",
+   "fraction-beyond-2^53",
+   "underflow-to-zero",
+   "escaped-surrogate-pair"
+  ],
+  "rejected": [
+   "nested-65",
+   "duplicate-member",
+   "integer-beyond-2^53",
+   "integral-float-beyond-2^53",
+   "integral-exponent-beyond-2^53",
+   "non-finite-number",
+   "lone-surrogate-escaped",
+   "nan"
   ]
  },
  "definitions": [
@@ -120,8 +152,8 @@
    "server": "crm-api",
    "index": 0,
    "toolId": "mcp__crm-api__customers.update_address",
-   "canonical": "{\"_meta\":{\"example.com/key-order\":{\"\":4,\"Z\":2,\"_\":3,\"a\":1,\"é\":\"e-acute\",\"€\":\"euro\",\"😀\":\"emoji\",\"！\":\"fullwidth\"}},\"description\":\"Literal é € 😀, escaped é € 😀, line separator  , control \\u001f, tab \\t, quote \\\", backslash \\\\.\",\"inputSchema\":{\"properties\":{\"id\":{\"maximum\":9007199254740991,\"minimum\":1,\"type\":\"integer\"},\"limit\":{\"default\":1500,\"examples\":[1.23456,1,0.1,5e-324],\"type\":\"integer\"},\"weight\":{\"exclusiveMinimum\":0,\"maximum\":125,\"minimum\":1e-7,\"multipleOf\":0.000001,\"type\":\"number\"}},\"required\":[\"id\"],\"type\":\"object\"},\"name\":\"customers.update_address\",\"title\":\"Kundeadresse – oppdater\"}",
-   "definitionSha256": "291c908b2359a5778bde5c051ca9e80f2c6c5142cf20f2d83a72767d94e20cf3"
+   "canonical": "{\"_meta\":{\"example.com/key-order\":{\"\":4,\"Z\":2,\"_\":3,\"a\":1,\"é\":\"e-acute\",\"€\":\"euro\",\"😀\":\"emoji\",\"！\":\"fullwidth\"}},\"description\":\"Literal é € 😀; escaped é € 😀; line separator  ; control \\u001f; tab \\t; slash /; quote \\\"; backslash \\\\.\",\"inputSchema\":{\"properties\":{\"id\":{\"maximum\":9007199254740991,\"minimum\":1,\"type\":\"integer\"},\"limit\":{\"default\":1500,\"examples\":[1.23456,1,0.1,5e-324],\"type\":\"integer\"},\"weight\":{\"exclusiveMinimum\":0,\"maximum\":125,\"minimum\":1e-7,\"multipleOf\":0.000001,\"type\":\"number\"}},\"required\":[\"id\"],\"type\":\"object\"},\"name\":\"customers.update_address\",\"title\":\"Kundeadresse – oppdater\"}",
+   "definitionSha256": "99ef842e724accb07314c32a4a0f13227f1a5b7ffcca9b06bf7b5408bf09a805"
   },
   {
    "server": "crm-api",
@@ -146,7 +178,7 @@
   },
   {
    "server": "my_tools",
-   "index": 10,
+   "index": 11,
    "toolId": "mcp__my_tools__x2345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678",
    "canonical": "{\"inputSchema\":{\"type\":\"object\"},\"name\":\"x2345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678\"}",
    "definitionSha256": "840d47a757e1c8f7c9fd7eacc30b78dd70e06011b1fdc9f3a01047e6dbe2b4c5"
@@ -195,137 +227,27 @@
   },
   {
    "server": "my_tools",
-   "index": 11,
-   "reason": "duplicate_name"
+   "index": 10,
+   "reason": "invalid_name"
   },
   {
    "server": "my_tools",
    "index": 12,
    "reason": "duplicate_name"
+  },
+  {
+   "server": "my_tools",
+   "index": 13,
+   "reason": "duplicate_name"
   }
  ],
- "clientToolsList": {
-  "tools": [
-   {
-    "name": "mcp__fs__read_file",
-    "description": "Read a file. Slashes: / and / and /.",
-    "inputSchema": {
-     "type": "object",
-     "properties": {
-      "path": {
-       "type": "string"
-      }
-     },
-     "required": [
-      "path"
-     ]
-    }
-   },
-   {
-    "inputSchema": {
-     "required": [
-      "path",
-      "content"
-     ],
-     "type": "object",
-     "properties": {
-      "path": {
-       "type": "string"
-      },
-      "content": {
-       "type": "string"
-      }
-     }
-    },
-    "name": "mcp__fs__write_file",
-    "annotations": {
-     "readOnlyHint": false,
-     "destructiveHint": true
-    },
-    "description": "Write a file."
-   },
-   {
-    "name": "mcp__crm-api__customers.update_address",
-    "title": "Kundeadresse – oppdater",
-    "description": "Literal é € 😀, escaped é € 😀, line separator  , control \u001f, tab \t, quote \", backslash \\.",
-    "inputSchema": {
-     "type": "object",
-     "properties": {
-      "id": {
-       "type": "integer",
-       "minimum": 1.0,
-       "maximum": 9007199254740991
-      },
-      "weight": {
-       "type": "number",
-       "multipleOf": 1e-06,
-       "exclusiveMinimum": -0.0,
-       "maximum": 125.0,
-       "minimum": 1e-07
-      },
-      "limit": {
-       "type": "integer",
-       "default": 1500.0,
-       "examples": [
-        1.23456,
-        1.0,
-        0.1,
-        5e-324
-       ]
-      }
-     },
-     "required": [
-      "id"
-     ]
-    },
-    "_meta": {
-     "example.com/key-order": {
-      "！": "fullwidth",
-      "😀": "emoji",
-      "é": "e-acute",
-      "€": "euro",
-      "a": 1,
-      "Z": 2,
-      "_": 3,
-      "": 4
-     }
-    }
-   },
-   {
-    "name": "mcp__crm-api__issues__create",
-    "description": "A tool name that contains two underscores.",
-    "inputSchema": {
-     "type": "object"
-    }
-   },
-   {
-    "name": "mcp__my_tools__ok.tool-1_x",
-    "inputSchema": {
-     "type": "object"
-    }
-   },
-   {
-    "name": "mcp__my_tools____init",
-    "inputSchema": {
-     "type": "object"
-    }
-   },
-   {
-    "name": "mcp__my_tools__x2345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678",
-    "inputSchema": {
-     "type": "object"
-    }
-   }
-  ]
- },
- "invalidResponses": [
-  "duplicate-member",
-  "integer-beyond-2^53",
-  "integral-exponent-beyond-2^53",
-  "non-finite-number",
-  "lone-surrogate",
-  "nested-deeper-than-64",
-  "tools-not-an-array"
+ "failedServers": [
+  "broken"
+ ],
+ "clientToolsListResult": "{\"tools\":[{\"description\":\"Read a file. Slashes: / and / and /.\",\"inputSchema\":{\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"],\"type\":\"object\"},\"name\":\"mcp__fs__read_file\"},{\"annotations\":{\"destructiveHint\":true,\"readOnlyHint\":false},\"description\":\"Write a file.\",\"inputSchema\":{\"properties\":{\"content\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"}},\"required\":[\"path\",\"content\"],\"type\":\"object\"},\"name\":\"mcp__fs__write_file\"},{\"_meta\":{\"example.com/key-order\":{\"\":4,\"Z\":2,\"_\":3,\"a\":1,\"é\":\"e-acute\",\"€\":\"euro\",\"😀\":\"emoji\",\"！\":\"fullwidth\"}},\"description\":\"Literal é € 😀; escaped é € 😀; line separator  ; control \\u001f; tab \\t; slash /; quote \\\"; backslash \\\\.\",\"inputSchema\":{\"properties\":{\"id\":{\"maximum\":9007199254740991,\"minimum\":1,\"type\":\"integer\"},\"limit\":{\"default\":1500,\"examples\":[1.23456,1,0.1,5e-324],\"type\":\"integer\"},\"weight\":{\"exclusiveMinimum\":0,\"maximum\":125,\"minimum\":1e-7,\"multipleOf\":0.000001,\"type\":\"number\"}},\"required\":[\"id\"],\"type\":\"object\"},\"name\":\"mcp__crm-api__customers.update_address\",\"title\":\"Kundeadresse – oppdater\"},{\"description\":\"A tool name that contains two underscores.\",\"inputSchema\":{\"type\":\"object\"},\"name\":\"mcp__crm-api__issues__create\"},{\"inputSchema\":{\"type\":\"object\"},\"name\":\"mcp__my_tools__ok.tool-1_x\"},{\"inputSchema\":{\"type\":\"object\"},\"name\":\"mcp__my_tools____init\"},{\"inputSchema\":{\"type\":\"object\"},\"name\":\"mcp__my_tools__x2345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678\"}]}",
+ "invalidLists": [
+  "tools-not-an-array",
+  "tools-missing"
  ],
  "arguments": [
   {
@@ -350,8 +272,13 @@
   },
   {
    "name": "escapes",
-   "canonical": "{\"s\":\"/ \\u001f   \\\" \\\\ \\t \\n\"}",
-   "argumentsSha256": "8d5f285989450904ece8812fe9c0694afd261c0c24f26deb71986e7a80f92980"
+   "canonical": "{\"s\":\"/ \\u001f   \\\" \\\\ \\t \\n 😀\"}",
+   "argumentsSha256": "53eaaee1d98954a71118d555c939e1f7418368618fb660e51183ad5a66e8d231"
+  },
+  {
+   "name": "numbers-reduced-to-doubles",
+   "canonical": "{\"w\":123456789.12345679,\"x\":0.1,\"y\":0,\"z\":9007199254740994}",
+   "argumentsSha256": "d1496b97e487c7afe8ca3b31341768aacc3253088fc0b9efbb06b064ca7b3ae9"
   }
  ],
  "results": [
@@ -374,6 +301,18 @@
    "name": "jsonrpc-error",
    "canonical": "{\"error\":{\"code\":-32602,\"message\":\"Unknown tool: write_file\"}}",
    "resultSha256": "29b04b97305ac100458f48a31b079cd56bae57df3ea7f897f814c1b796130e89"
+  },
+  {
+   "name": "both-result-and-error",
+   "invalid": true
+  },
+  {
+   "name": "neither-result-nor-error",
+   "invalid": true
+  },
+  {
+   "name": "result-not-an-object",
+   "invalid": true
   }
  ],
  "refusals": [
@@ -633,27 +572,32 @@
    }
   }
  ],
- "protocolErrors": [
+ "gatewayAnswers": [
   {
-   "name": "batch",
+   "name": "initialize",
    "message": {
     "jsonrpc": "2.0",
-    "id": null,
-    "error": {
-     "code": -32600,
-     "message": "Invalid Request"
+    "id": 0,
+    "result": {
+     "protocolVersion": "2025-06-18",
+     "capabilities": {
+      "tools": {
+       "listChanged": true
+      }
+     },
+     "serverInfo": {
+      "name": "sigill-mcp-gateway",
+      "version": "1.0.0"
+     }
     }
    }
   },
   {
-   "name": "duplicate-member",
+   "name": "ping",
    "message": {
     "jsonrpc": "2.0",
-    "id": null,
-    "error": {
-     "code": -32700,
-     "message": "Parse error"
-    }
+    "id": "p1",
+    "result": {}
    }
   },
   {
@@ -668,14 +612,275 @@
    }
   },
   {
+   "name": "batch",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": null,
+    "error": {
+     "code": -32600,
+     "message": "Invalid Request"
+    }
+   }
+  },
+  {
+   "name": "scalar",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": null,
+    "error": {
+     "code": -32600,
+     "message": "Invalid Request"
+    }
+   }
+  },
+  {
+   "name": "duplicate-member-id-readable",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "error": {
+     "code": -32600,
+     "message": "Invalid Request"
+    }
+   }
+  },
+  {
+   "name": "duplicate-id-member",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": null,
+    "error": {
+     "code": -32600,
+     "message": "Invalid Request"
+    }
+   }
+  },
+  {
+   "name": "integer-beyond-2^53-in-arguments",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": 5,
+    "error": {
+     "code": -32600,
+     "message": "Invalid Request"
+    }
+   }
+  },
+  {
+   "name": "not-strict-id-outstanding",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": null,
+    "error": {
+     "code": -32600,
+     "message": "Invalid Request"
+    }
+   }
+  },
+  {
+   "name": "id-null",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": null,
+    "error": {
+     "code": -32600,
+     "message": "Invalid Request"
+    }
+   }
+  },
+  {
+   "name": "id-object",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": null,
+    "error": {
+     "code": -32600,
+     "message": "Invalid Request"
+    }
+   }
+  },
+  {
+   "name": "id-array",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": null,
+    "error": {
+     "code": -32600,
+     "message": "Invalid Request"
+    }
+   }
+  },
+  {
+   "name": "id-boolean",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": null,
+    "error": {
+     "code": -32600,
+     "message": "Invalid Request"
+    }
+   }
+  },
+  {
+   "name": "id-fraction",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": null,
+    "error": {
+     "code": -32600,
+     "message": "Invalid Request"
+    }
+   }
+  },
+  {
+   "name": "id-integral-float",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": 6,
+    "error": {
+     "code": -32602,
+     "message": "Invalid arguments"
+    }
+   }
+  },
+  {
+   "name": "id-outstanding-integer",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": null,
+    "error": {
+     "code": -32600,
+     "message": "Invalid Request"
+    }
+   }
+  },
+  {
+   "name": "id-outstanding-string",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": null,
+    "error": {
+     "code": -32600,
+     "message": "Invalid Request"
+    }
+   }
+  },
+  {
+   "name": "missing-jsonrpc",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": 20,
+    "error": {
+     "code": -32600,
+     "message": "Invalid Request"
+    }
+   }
+  },
+  {
+   "name": "wrong-jsonrpc",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": 21,
+    "error": {
+     "code": -32600,
+     "message": "Invalid Request"
+    }
+   }
+  },
+  {
+   "name": "method-not-a-string",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": 22,
+    "error": {
+     "code": -32600,
+     "message": "Invalid Request"
+    }
+   }
+  },
+  {
+   "name": "params-not-an-object",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": 23,
+    "error": {
+     "code": -32600,
+     "message": "Invalid Request"
+    }
+   }
+  },
+  {
+   "name": "method-and-result",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": 24,
+    "error": {
+     "code": -32600,
+     "message": "Invalid Request"
+    }
+   }
+  },
+  {
+   "name": "id-only",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": 25,
+    "error": {
+     "code": -32600,
+     "message": "Invalid Request"
+    }
+   }
+  },
+  {
+   "name": "response-from-client",
+   "message": null
+  },
+  {
    "name": "tools-call-notification",
    "message": null
+  },
+  {
+   "name": "other-notification",
+   "message": null
+  },
+  {
+   "name": "unknown-method",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": 27,
+    "error": {
+     "code": -32601,
+     "message": "Method not found"
+    }
+   }
+  },
+  {
+   "name": "tasks-get",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": 28,
+    "error": {
+     "code": -32601,
+     "message": "Method not found"
+    }
+   }
+  },
+  {
+   "name": "task-augmented-call",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": 29,
+    "error": {
+     "code": -32602,
+     "message": "Invalid params"
+    }
+   }
   },
   {
    "name": "unknown-server",
    "message": {
     "jsonrpc": "2.0",
-    "id": 4,
+    "id": 30,
     "error": {
      "code": -32602,
      "message": "Unknown tool"
@@ -686,7 +891,62 @@
    "name": "malformed-tool-id",
    "message": {
     "jsonrpc": "2.0",
-    "id": 5,
+    "id": 31,
+    "error": {
+     "code": -32602,
+     "message": "Unknown tool"
+    }
+   }
+  },
+  {
+   "name": "tool-id-trailing-newline",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": 32,
+    "error": {
+     "code": -32602,
+     "message": "Unknown tool"
+    }
+   }
+  },
+  {
+   "name": "tool-not-listed",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": 33,
+    "error": {
+     "code": -32602,
+     "message": "Unknown tool"
+    }
+   }
+  },
+  {
+   "name": "tool-in-another-case",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": 34,
+    "error": {
+     "code": -32602,
+     "message": "Unknown tool"
+    }
+   }
+  },
+  {
+   "name": "duplicate-name-tool",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": 35,
+    "error": {
+     "code": -32602,
+     "message": "Unknown tool"
+    }
+   }
+  },
+  {
+   "name": "server-whose-list-failed",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": 36,
     "error": {
      "code": -32602,
      "message": "Unknown tool"
@@ -697,7 +957,7 @@
    "name": "arguments-not-an-object",
    "message": {
     "jsonrpc": "2.0",
-    "id": 6,
+    "id": 37,
     "error": {
      "code": -32602,
      "message": "Invalid arguments"

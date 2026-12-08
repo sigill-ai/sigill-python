@@ -1,7 +1,7 @@
 {"tools": [
   {
     "name": "read_file",
-    "description": "Read a file. Slashes: / and \/ and /.",
+    "description": "Read a file. Slashes: \u002F and \/ and /.",
     "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}
   },
   {
