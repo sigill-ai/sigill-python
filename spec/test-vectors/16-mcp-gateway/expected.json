@@ -612,6 +612,39 @@
    }
   },
   {
+   "name": "nan",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": null,
+    "error": {
+     "code": -32700,
+     "message": "Parse error"
+    }
+   }
+  },
+  {
+   "name": "byte-order-mark",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": null,
+    "error": {
+     "code": -32700,
+     "message": "Parse error"
+    }
+   }
+  },
+  {
+   "name": "not-strict-lone-surrogate-id",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": null,
+    "error": {
+     "code": -32600,
+     "message": "Invalid Request"
+    }
+   }
+  },
+  {
    "name": "batch",
    "message": {
     "jsonrpc": "2.0",

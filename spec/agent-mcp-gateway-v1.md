@@ -57,17 +57,18 @@ prefixed with `[<server name>] `.
 The gateway parses every line it receives, from the client and from servers, strictly: UTF-8
 without a byte-order mark; I-JSON (RFC 7493) — no repeated member names, no lone surrogates
 (also when escaped), no number whose exact decimal value as written is an integer beyond
-±(2^53 − 1) (`9007199254740993`, `9007199254740993.0` and `9.007199254740993e15` all are; 
+±(2^53 − 1) (`9007199254740993`, `9007199254740993.0` and `9.007199254740993e15` all are;
 `9007199254740993.5` is not), no number that is not finite as an IEEE 754 double (`1e400`);
 and objects and arrays nested at most 64 levels deep, the outermost being level 1 (scalars do
 not count). These are the rules of Control Set v2 §2.
 
 A line that breaks them is not a message:
 
-- **From the client** it is never forwarded. A line that is not JSON (RFC 8259) at all is
-  answered `{"error":{"code":-32700,"message":"Parse error"},"id":null,"jsonrpc":"2.0"}`. A line
-  that is JSON but not strict is answered with error `-32600` `Invalid Request`, whose `id` is
-  the line's id when its top-level value is an object with exactly one `id` member and that is a
+- **From the client** it is never forwarded. A line that is not JSON (RFC 8259) at all — a
+  line that starts with a byte-order mark, or holds `NaN` or `Infinity`, included — is answered
+  `{"error":{"code":-32700,"message":"Parse error"},"id":null,"jsonrpc":"2.0"}`. A line that is
+  JSON but not strict is answered with error `-32600` `Invalid Request`, whose `id` is the
+  line's id when its top-level value is an object with exactly one `id` member and that is a
   valid id (§3.3) of no outstanding request, else `null`. A server's parser could read a
   different message from the same bytes; the gateway decides only on what it parsed.
 - **From a server** it is dropped and logged. When the line, read the same way, names the id
@@ -76,9 +77,10 @@ A line that breaks them is not a message:
 
 ### 3.3 Ids and kinds of messages
 
-A **valid id** is a string, or a number whose value is an integer within ±(2^53 − 1). Ids are
-compared as JSON values (`7` and `7.0` are equal; `7` and `"7"` are not). A client request is
-**outstanding** from its arrival until the gateway has answered it.
+A **valid id** is a string without lone surrogates, or a number whose value is an integer
+within ±(2^53 − 1). Ids are compared as JSON values (`7` and `7.0` are equal; `7` and `"7"` are
+not). A client request is **outstanding** from its arrival until the gateway has answered it or
+the client has cancelled it (§6.5).
 
 A strict client message is examined in this order:
 
@@ -112,9 +114,9 @@ forwarding or sealing anything (`<id>` is the request's id):
 | `tools/list` with `params.cursor` | error `-32602` `Invalid cursor` (the gateway never returns a `nextCursor`) |
 | Any method other than `initialize`, `ping`, `tools/list`, `tools/call` | error `-32601` `Method not found` |
 | `tools/call` whose `params` has a member other than `name`, `arguments` and `_meta` (for example `task`) | error `-32602` `Invalid params` |
+| `tools/call` whose `params.name` is a tool id of a configured server that has exited or failed to initialize (§3.7) | error `-32603` `Server not running` |
 | `tools/call` whose `params.name` is not a tool id (§4.3) of a configured server, or not one of that server's kept entries (§4.4) after relisting it when §5.2 says so | error `-32602` `Unknown tool` |
 | `tools/call` whose `params.arguments` is present and not an object | error `-32602` `Invalid arguments` |
-| `tools/call` for a server that has exited | error `-32603` `Server not running` |
 
 The checks apply in the order of the table. Such a call cannot reach a server, so there is
 nothing to record. Every other `tools/call` is decided by the guard (§6).
@@ -132,7 +134,7 @@ nothing to record. Every other `tools/call` is decided by the guard (§6).
 | client | any other notification, `tools/call` without `id` included | dropped and logged |
 | server | response | §3.3, §3.6 |
 | server | notification `notifications/tools/list_changed` | marks that server's list stale (§5.2); the gateway sends the client `{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}` |
-| server | notification `notifications/progress` whose `progressToken` is the `params._meta.progressToken` of a call outstanding with that server | relayed to the client |
+| server | notification `notifications/progress` whose `progressToken` is the progress token the gateway forwarded with a call still in its routing table for that server (§6.1 step 4), while the run is neither halted nor beyond recording (§8.4) | the gateway sends the client `{"jsonrpc":"2.0","method":"notifications/progress","params":{"progressToken":…,"progress":…,"total":…}}` with only those members (`total` when the server sent it; both numbers, else the notification is dropped) — never the server's `message` |
 | server | any other notification | dropped |
 | server | request `ping` | answered `{}` |
 | server | any other request | error `-32601` |
@@ -159,8 +161,12 @@ its `tool_call` stays sealed without a `tool_result`. The tool may have run.
 When `run` or `pin` starts, the gateway starts every server and sends each, as its own request,
 `initialize` with
 `{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"sigill-mcp-gateway","version":<gateway version>}}`,
-then `notifications/initialized`. A server that answers with another `protocolVersion`, with an
-error, or not within 30 seconds stops the gateway (exit status `1`, §10).
+then `notifications/initialized`. A server that cannot be started, or answers with another
+`protocolVersion`, with an error or not within 30 seconds, **fails to initialize**: `run` logs
+it, stops it, and goes on with the other servers — the failed server's tools are not offered and
+calls to them are answered `Server not running` (§3.4), the same isolation as a failed list
+(§4.4). `run` exits with status `1` only when no server initializes. `pin` stops at the first
+failure (§10.2).
 
 The gateway speaks exactly MCP 2025-06-18 on both sides. It declares no client capability, so a
 server has no reason to send sampling, elicitation or roots requests, and it does not pass a
@@ -295,7 +301,10 @@ For a `tools/call` the gateway does not answer under §3.2–§3.4, in this orde
 4. **Forward.** Check the run state again and, only if the run is neither halted nor beyond
    recording, write the request to the call's server: id of the gateway's own (§3.3), `method`
    `tools/call`, `params` with `name` set to the server's own tool name, `arguments` set to the
-   argument bytes (§6.2) when the client sent `arguments`, and `_meta` as the client sent it.
+   argument bytes (§6.2) when the client sent `arguments`, and `_meta` set to
+   `{"progressToken": t}` only when the client's `params._meta.progressToken` is a valid id
+   `t` (§3.3) — no other member of the client's `_meta` reaches the server. The progress token
+   is neither sealed nor an input of the policy; it carries no content of the call.
    Otherwise refuse with `halted` or `unavailable`: a call allowed before a halt but not yet
    written when the halt was sealed is never executed (Agent Enforcement v1 §4 rule 2).
 5. **Result.** When the server's response arrives (§3.3), check the run state again and, if it
@@ -311,6 +320,12 @@ For a `tools/call` the gateway does not answer under §3.2–§3.4, in this orde
 (steps 3 and 5, and the start) and the check-and-write of step 4, so no request is written to a
 server after a halt or a sealing failure has been sealed or has happened. Concurrent first calls
 start the run once: the others wait for that start and take its outcome.
+
+The lock never waits on a peer. The gateway reads every peer continuously and queues what it
+reads, whatever the lock's state; and the write of step 4 is an enqueue onto that server's own
+writer queue, which a writer outside the lock drains in order. A call counts as written when it
+is enqueued. The writer still drops a queued `tools/call` when the run has been halted or can no
+longer be recorded by the time it would write it, and the call is answered as in step 4.
 
 **Every response to a `tools/call` that the client receives from a server is sealed first, and
 is the sealed bytes.**
@@ -464,7 +479,8 @@ halt are sealed (Control Set v2 §7.5), and later calls are refused with `halted
 ## 9. Configuration
 
 One JSON file, strict JSON (§3.2), named by `--config`. Relative paths in it are relative to the
-file's directory.
+file's directory; this includes a server's `command` when it is a relative path (it contains
+`/`, or on Windows `\` or `/`). A `command` that is a bare name is looked up in `PATH`.
 
 ```json
 {
@@ -524,7 +540,7 @@ sigill-mcp-gateway --version
 Starts and initializes every server (§3.7), then serves the client on stdin/stdout. stdout
 carries only MCP messages; everything else goes to stderr. Exit status: `0` after the client
 closed stdin or a signal (§8.2), `2` for an invalid configuration or a missing API key, `1` when
-a server cannot be started or initialized or another error stops the gateway.
+no server initializes (§3.7) or another error stops the gateway.
 
 ### 10.2 `pin`
 
@@ -595,7 +611,8 @@ contain anything the server writes.
 - **Routing.** The gateway's own ids and its routing table (§3.3) mean a server cannot answer a
   request the gateway did not send it, answer the wrong one, or reach the client with a response
   the gateway has not sealed; a client cannot have two requests in flight under one id.
-- **Allow-list.** Only the messages of §3.5 pass. A newer MCP feature that could carry a tool's
+- **Allow-list.** Only the messages of §3.5 pass, and a progress notification passes as numbers
+  only: no server text reaches the client outside a sealed result, and none after a halt. A newer MCP feature that could carry a tool's
   result past the guard (such as task results) is not spoken.
 - **A pinned definition binds what the server declares, not what it does.** A server that
   behaves differently under an unchanged definition is not detected. A server that changes its

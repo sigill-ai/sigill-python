@@ -324,6 +324,18 @@
     "line": "{\"jsonrpc\":\"2.0\",\"id\":3,"
    },
    {
+    "name": "nan",
+    "line": "{\"jsonrpc\":\"2.0\",\"id\":42,\"method\":\"tools/call\",\"params\":{\"name\":\"mcp__fs__read_file\",\"arguments\":{\"n\":NaN}}}"
+   },
+   {
+    "name": "byte-order-mark",
+    "line": "﻿{\"jsonrpc\":\"2.0\",\"id\":43,\"method\":\"ping\"}"
+   },
+   {
+    "name": "not-strict-lone-surrogate-id",
+    "line": "{\"jsonrpc\":\"2.0\",\"id\":\"\\ud800\",\"method\":\"ping\"}"
+   },
+   {
     "name": "batch",
     "line": "[{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"mcp__fs__read_file\",\"arguments\":{\"path\":\"/tmp/a\"}}}]"
    },

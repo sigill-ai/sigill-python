@@ -102,20 +102,24 @@ def strict_parse(text: str):
     return value
 
 
+def no_constant(c: str):
+    raise ValueError(c)  # NaN, Infinity and -Infinity are not JSON (RFC 8259)
+
+
 def is_json(text: str) -> bool:
     try:
-        json.loads(text)
+        json.loads(text, parse_constant=no_constant)
         return True
-    except (json.JSONDecodeError, RecursionError):
+    except (ValueError, RecursionError):  # JSONDecodeError is a ValueError
         return False
 
 
 def valid_id(v) -> bool:
-    """§3.3: a string, or a number whose value is an integer within ±(2^53 - 1)."""
+    """§3.3: a string without lone surrogates, or a number whose value is an integer within ±(2^53 - 1)."""
     if isinstance(v, bool):
         return False
     if isinstance(v, str):
-        return True
+        return not any(0xD800 <= ord(c) <= 0xDFFF for c in v)
     if isinstance(v, int):
         return abs(v) <= MAX_SAFE
     return isinstance(v, float) and v.is_integer() and abs(v) <= MAX_SAFE
@@ -125,8 +129,8 @@ def lenient_id(text: str):
     """§3.2: the id of a line that is JSON but not strict, when its top-level object has exactly one id member and
     that is a valid id; else None."""
     try:
-        top = json.loads(text, object_pairs_hook=Pairs)
-    except (json.JSONDecodeError, RecursionError):
+        top = json.loads(text, object_pairs_hook=Pairs, parse_constant=no_constant)
+    except (ValueError, RecursionError):
         return None
     if not isinstance(top, Pairs):
         return None
