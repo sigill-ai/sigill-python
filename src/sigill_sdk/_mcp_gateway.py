@@ -7,7 +7,7 @@ server is sealed first and is the sealed bytes.
 
 Threads: one reader per peer (the client's stdin, each server's stdout and stderr), one writer per server, and one
 worker per client ``tools/list`` or ``tools/call``. The run lock (§6.1) covers each seal with its decision and the
-check-and-enqueue of a forwarded call; it never waits on a peer.
+check-and-enqueue of a forwarded call; it never waits on a peer: nothing is written to the client under it.
 
 Log lines name tool ids, server names, entry indexes, reasons and rule ids — never arguments, results, definitions,
 message contents or the API key (§11).
@@ -16,11 +16,11 @@ message contents or the API key (§11).
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import queue
 import re
-import shutil
 import signal
 import subprocess
 import sys
@@ -42,9 +42,11 @@ PROTOCOL_VERSION = "2025-06-18"
 REFUSAL_META = "ai.sigill/refusal"
 API_KEY_VARIABLE = "SIGILL_API_KEY"
 _MAX_SAFE = 2**53 - 1
+_MAX_LINE = 16 * 1024 * 1024  # §3.2: bytes before the "\n"
 _SERVER = r"[A-Za-z0-9]+(?:[_-][A-Za-z0-9]+)*"
 _TOOL = r"[A-Za-z0-9_.-]{1,128}"
 _TOOL_ID = re.compile(rf"mcp__({_SERVER})__({_TOOL})")
+_UUID = re.compile(r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")
 _CALL_PARAMS = {"name", "arguments", "_meta"}
 _INIT_TIMEOUT = _LIST_TIMEOUT = 30.0  # §3.6
 _END_WAIT, _STOP_WAIT = 10.0, 5.0     # §8.2
@@ -160,31 +162,110 @@ def refusal(msg_id: Any, reason: str, rules: Any = (), run_halted: bool = False)
         "content": [{"type": "text", "text": text}], "isError": True, "_meta": {REFUSAL_META: meta}}}
 
 
+# ── the lenient read of a line that is not strict (§3.2) ────────────────────────────────────────────────────────
+
+
 def _no_constant(c: str) -> Any:
     raise ValueError(c)  # NaN, Infinity and -Infinity are not JSON (RFC 8259)
 
 
-def _is_json(raw: bytes) -> bool:
-    try:
-        json.loads(raw.decode("utf-8"), parse_constant=_no_constant)  # a str with a BOM is refused by json
-        return True
-    except (ValueError, RecursionError):
-        return False
-
-
 class _Pairs(list):
-    """An object as its member list, for the lenient read of §3.2."""
+    """An object as its member list."""
 
 
-def _lenient_id(raw: bytes) -> Any:
-    """§3.2: the id of a line that is JSON but not strict, when its top-level value is an object with exactly one
-    ``id`` member and that is a valid id; else None."""
+_LONG = object()  # an integer literal too long to be a valid id
+
+
+def _int(text: str) -> Any:
+    return int(text) if len(text) <= 20 else _LONG  # never int() of thousands of digits (Python's digit limit)
+
+
+_TOKEN = re.compile(r'[ \t\n\r]*(?:("(?:[^"\\\x00-\x1f]|\\["\\/bfnrt]|\\u[0-9a-fA-F]{4})*")'
+                    r'|(-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)|(true|false|null)|([{}\[\]:,]))')
+
+
+def _scan(text: str) -> tuple[bool, list]:
+    """An iterative RFC 8259 syntax check, for a line nested too deep for the json module: (whether it is JSON, the
+    tokens of the top-level object's ``id`` members, None for a member that is an object or array)."""
+    stack: list[str] = []
+    ids: list = []
+    state, key, pos = "value", None, 0
+    while True:
+        m = _TOKEN.match(text, pos)
+        if m is None:
+            return state == "done" and not text[pos:].strip(" \t\n\r"), ids
+        pos = m.end()
+        string, _number, _literal, punct = m.groups()
+        top = len(stack) == 1 and stack[0] == "{"
+        if state in ("value", "item"):  # item: an array's first value, or its end
+            if punct == "]" and state == "item":
+                stack.pop()
+            elif punct in ("{", "["):
+                if top and key == "id":
+                    ids.append(None)
+                stack.append(punct)
+                state = "key" if punct == "{" else "item"
+                continue
+            elif punct is None:
+                if top and key == "id":
+                    ids.append(m.group(0).lstrip(" \t\n\r"))
+            else:
+                return False, ids
+        elif state in ("key", "member"):  # key: an object's first key, or its end; member: a key after a comma
+            if punct == "}" and state == "key":
+                stack.pop()
+            elif string is not None:
+                if len(stack) == 1:
+                    key = json.loads(string)
+                state = "colon"
+                continue
+            else:
+                return False, ids
+        elif state == "colon":
+            if punct != ":":
+                return False, ids
+            state = "value"
+            continue
+        elif state == "comma":
+            if punct == ",":
+                state = "member" if stack[-1] == "{" else "value"
+                continue
+            if punct != ("}" if stack[-1] == "{" else "]"):
+                return False, ids
+            stack.pop()
+        else:  # done: a second value
+            return False, ids
+        state = "comma" if stack else "done"
+
+
+def _token_value(token: Optional[str]) -> Any:
+    if token is None:
+        return _LONG
+    if re.fullmatch(r"-?[0-9]+", token):
+        return _int(token)
+    if token[0] in '"tfn':
+        return json.loads(token)
+    return float(token)
+
+
+def _lenient(raw: bytes) -> tuple[bool, Any]:
+    """§3.2 for a line that is not strict: (whether it is JSON (RFC 8259), its id when its top-level value is an object
+    with exactly one ``id`` member and that is a valid id, else None)."""
     try:
-        top = json.loads(raw.decode("utf-8"), object_pairs_hook=_Pairs, parse_constant=_no_constant)
-    except (ValueError, RecursionError):
-        return None
-    ids = [v for k, v in top if k == "id"] if isinstance(top, _Pairs) else []
-    return ids[0] if len(ids) == 1 and valid_id(ids[0]) else None
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return False, None
+    try:  # a str with a byte-order mark is refused by json
+        top = json.loads(text, object_pairs_hook=_Pairs, parse_constant=_no_constant, parse_int=_int)
+        ids = [v for k, v in top if k == "id"] if isinstance(top, _Pairs) else []
+    except RecursionError:
+        ok, tokens = _scan(text)
+        if not ok:
+            return False, None
+        ids = [_token_value(t) for t in tokens]
+    except ValueError:
+        return False, None
+    return True, (ids[0] if len(ids) == 1 and valid_id(ids[0]) else None)
 
 
 def read_client_line(raw: bytes, outstanding: Any) -> tuple[Optional[dict], Optional[dict]]:
@@ -197,9 +278,9 @@ def read_client_line(raw: bytes, outstanding: Any) -> tuple[Optional[dict], Opti
     try:
         msg = _strict_json(raw)
     except ValueError:
-        if not _is_json(raw):
+        is_json, i = _lenient(raw)
+        if not is_json:
             return error(None, -32700, "Parse error"), None
-        i = _lenient_id(raw)
         return error(i if i is not None and free(i) else None, -32600, "Invalid Request"), None
     if not isinstance(msg, dict):
         return error(None, -32600, "Invalid Request"), None
@@ -254,14 +335,37 @@ def call_answer(msg: dict, lookup: Callable[[str, str], Union[str, dict]]) -> tu
 def pin_output(tools: list[tuple[str, dict]]) -> bytes:
     """§10.2: the Tool entities of (tool id, entry) pairs, sorted by tool id (ASCII, so code-unit order)."""
     lines = [b"  " + canonicalize({"uid": {"type": "Tool", "id": tid},
-                                   "attrs": {"definitionSha256": _sha256(canonicalize(entry))}, "parents": []})
+                                   "attrs": {"definitionSha256": hashlib.sha256(canonicalize(entry)).hexdigest()},
+                                   "parents": []})
              for tid, entry in sorted(tools, key=lambda t: t[0])]
     return b"[\n" + b",\n".join(lines) + b"\n]\n"
 
 
-def _sha256(data: bytes) -> str:
-    import hashlib
-    return hashlib.sha256(data).hexdigest()
+def _lines(stream: Any) -> Any:
+    """The lines of a byte stream without their ``\\n`` (and a ``\\r`` before it); None for a line longer than
+    16 MiB — counted without the ``\\r`` before the ``\\n``, as §3.1 — whose rest is read and discarded in chunks
+    (§3.2). Never holds more than the limit plus two bytes of a line."""
+    while True:
+        chunk = stream.readline(_MAX_LINE + 2)
+        if not chunk:
+            return
+        if chunk.endswith(b"\n") or len(chunk) < _MAX_LINE + 2:  # a whole line, or the last one without "\n"
+            line = _strip(chunk)
+            yield line if len(line) <= _MAX_LINE else None
+            continue
+        rest = chunk
+        while rest and not rest.endswith(b"\n"):
+            rest = stream.readline(1 << 16)
+        yield None
+
+
+def _strip(raw: bytes) -> bytes:
+    raw = raw[:-1] if raw.endswith(b"\n") else raw
+    return raw[:-1] if raw.endswith(b"\r") else raw
+
+
+def _number(v: Any) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
 # ── configuration (§9) ──────────────────────────────────────────────────────────────────────────────────────────
@@ -309,8 +413,8 @@ def load_config(path: Union[str, Path], *, pin: bool = False, engine: Any = None
     if url is None or not (url.scheme == "https" and url.hostname or
                            url.scheme == "http" and url.hostname in ("localhost", "127.0.0.1", "::1")):
         raise ConfigError("baseUrl must be https (http only to localhost, 127.0.0.1 or [::1])")
-    if not _text(doc.get("certificateId")):
-        raise ConfigError("certificateId is required")
+    if not isinstance(doc.get("certificateId"), str) or not _UUID.fullmatch(doc["certificateId"]):
+        raise ConfigError("certificateId must be a UUID (8-4-4-4-12 hex digits)")
     agent = doc.get("agent")
     if not isinstance(agent, dict) or set(agent) != {"id", "version"} or not all(map(_text, agent.values())):
         raise ConfigError("agent must be {id, version}, both non-empty strings")
@@ -380,6 +484,29 @@ def _servers(servers: Any) -> list[dict]:
     return out
 
 
+def find_in_path(command: str) -> Optional[str]:
+    """§9: a bare command name, looked up in the absolute directories of ``PATH`` only — never the working directory
+    (an empty or relative entry is skipped). On Unix the file must be executable; on Windows the extensions of
+    ``PATHEXT`` are tried when the name has none, and a ``.bat`` or ``.cmd`` file is never found by name (give
+    ``cmd /c …`` or a full path). The absolute path, or None."""
+    names = [command]
+    if os.name == "nt":
+        scripts = (".bat", ".cmd")
+        if os.path.splitext(command)[1]:
+            names = [] if os.path.splitext(command)[1].lower() in scripts else [command]
+        else:
+            exts = os.environ.get("PATHEXT", ".COM;.EXE").split(os.pathsep)
+            names = [command + e for e in exts if e and e.lower() not in scripts]
+    for directory in os.environ.get("PATH", "").split(os.pathsep):
+        if not directory or not os.path.isabs(directory):
+            continue
+        for name in names:
+            candidate = os.path.join(directory, name)
+            if os.path.isfile(candidate) and (os.name == "nt" or os.access(candidate, os.X_OK)):
+                return candidate
+    return None
+
+
 # ── servers ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 
@@ -394,8 +521,8 @@ class _Pending:
 
 
 class _Server:
-    """One configured MCP server, a child process: its routing table of the gateway's own ids (§3.3), its writer
-    queue (§6.1) and its most recent successful list (§5.2)."""
+    """One configured MCP server, a child process in its own process group: its routing table of the gateway's own
+    ids (§3.3), its writer queue (§6.1) and its most recent successful list (§5.2)."""
 
     def __init__(self, gateway: Gateway, cfg: dict) -> None:
         self.gw, self.name, self.cfg = gateway, cfg["name"], cfg
@@ -417,14 +544,17 @@ class _Server:
         if "/" in command or (os.name == "nt" and "\\" in command):
             command = str(self.gw.base / command)  # a relative path is relative to the configuration's directory
         else:
-            command = shutil.which(command) or ""
+            command = find_in_path(command) or ""
+            if not command:
+                self.gw.log(f"server {self.name}: command not found in PATH")
+                return False
         env = {k: v for k, v in os.environ.items() if not _is_api_key_name(k)}
         env.update(self.cfg["env"])
+        group = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" \
+            else {"start_new_session": True}  # type: ignore[attr-defined]
         try:
-            if not command:
-                raise FileNotFoundError(self.cfg["command"])
             self.proc = subprocess.Popen([command, *self.cfg["args"]], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                         stderr=subprocess.PIPE, env=env)
+                                         stderr=subprocess.PIPE, env=env, **group)
         except OSError as e:
             self.gw.log(f"server {self.name}: cannot be started ({type(e).__name__})")
             return False
@@ -442,20 +572,34 @@ class _Server:
         return True
 
     def stop(self) -> None:
-        """§8.2: close its stdin, wait up to 5 seconds, terminate it if it is still running."""
-        self.running = False
+        """§8.2: close its stdin, wait up to 5 seconds, then terminate its process group if it is still running."""
+        with self.lock:
+            self.running = False
         self.queue.put(None)
         proc = self.proc
         if proc is None:
             return
-        try:
-            proc.wait(_STOP_WAIT)
-        except subprocess.TimeoutExpired:
-            proc.terminate()
+        for hard in (False, True):
             try:
                 proc.wait(_STOP_WAIT)
+                return
             except subprocess.TimeoutExpired:
-                proc.kill()
+                self._kill(hard)
+        proc.wait()
+
+    def _kill(self, hard: bool) -> None:
+        """The server and what it started (``npx`` → ``node``): its process group, or on Windows its process tree."""
+        proc = self.proc
+        try:
+            if os.name == "nt":
+                taskkill = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe")
+                subprocess.run([taskkill, "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=30)  # type: ignore[union-attr]
+            else:
+                os.killpg(proc.pid, signal.SIGKILL if hard else signal.SIGTERM)  # type: ignore[union-attr,attr-defined]
+        except (OSError, subprocess.SubprocessError):
+            pass
+        if hard and proc.poll() is None:  # type: ignore[union-attr]
+            proc.kill()  # type: ignore[union-attr]
 
     # requests
 
@@ -559,6 +703,11 @@ class _Server:
             if item is None:
                 break
             data, check, rid = item
+            if rid is not None:
+                with self.lock:
+                    live = rid in self.pending
+                if not live:  # cancelled or timed out while queued
+                    continue
             reason = check() if check is not None else None
             if reason is not None:
                 self.fail(rid, reason)
@@ -574,27 +723,41 @@ class _Server:
             pass
 
     def _read(self) -> None:
-        for raw in iter(self.proc.stdout.readline, b""):  # type: ignore[union-attr]
-            try:
-                self._line(_strip(raw))
-            except Exception as e:  # noqa: BLE001 — one bad line never stops the reader
-                self.gw.log(f"server {self.name}: line not handled ({type(e).__name__})")
-        self.proc.stdout.close()  # type: ignore[union-attr]
-        with self.lock:  # begin() checks it under the lock: no request is registered after this
-            self.running = False
-        self.fail_all("exited")
-        self.gw.log(f"server {self.name}: exited")
+        stdout = self.proc.stdout  # type: ignore[union-attr]
+        try:
+            for line in _lines(stdout):
+                if line is None:
+                    self.gw.log(f"server {self.name}: line dropped (longer than 16 MiB)")
+                    continue
+                try:
+                    self._line(line)
+                except Exception as e:  # noqa: BLE001 — one bad line never stops the reader (MemoryError included)
+                    self.gw.log(f"server {self.name}: line not handled ({type(e).__name__})")
+        except Exception as e:  # noqa: BLE001 — never silent: the server is treated as gone
+            self.gw.log(f"server {self.name}: reading stopped ({type(e).__name__})")
+        finally:
+            stdout.close()
+            with self.lock:  # begin() checks it under the lock: no request is registered after this
+                self.running = False
+            self.fail_all("exited")
+            self.gw.log(f"server {self.name}: exited")
 
     def _copy_stderr(self) -> None:
-        for raw in iter(self.proc.stderr.readline, b""):  # type: ignore[union-attr]
-            self.gw.log_raw(f"[{self.name}] ".encode() + _strip(raw) + b"\n")
-        self.proc.stderr.close()  # type: ignore[union-attr]
+        stderr = self.proc.stderr  # type: ignore[union-attr]
+        try:
+            for line in _lines(stderr):
+                self.gw.log_raw(f"[{self.name}] ".encode() + (b"(a line longer than 16 MiB)" if line is None else line)
+                                + b"\n")
+        except Exception as e:  # noqa: BLE001
+            self.gw.log(f"server {self.name}: copying stderr stopped ({type(e).__name__})")
+        finally:
+            stderr.close()
 
     def _line(self, line: bytes) -> None:
         try:
             msg = _strict_json(line)
         except ValueError:
-            rid = _lenient_id(line)
+            rid = _lenient(line)[1]
             self.gw.log(f"server {self.name}: line dropped (not strict JSON)")
             if rid is not None:
                 self.fail(rid, "invalid")
@@ -602,26 +765,25 @@ class _Server:
         if not isinstance(msg, dict):
             self.gw.log(f"server {self.name}: line dropped (not an object)")
             return
-        if "method" in msg:
-            if "id" in msg:  # a request from the server
-                if valid_id(msg["id"]):
-                    self.send({"jsonrpc": "2.0", "id": msg["id"], "result": {}} if msg["method"] == "ping"
-                              else error(msg["id"], -32601, "Method not found"))
-            elif msg["method"] == "notifications/tools/list_changed":
-                self.changed += 1
-                self.gw.client_send({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
-            elif msg["method"] == "notifications/progress":
-                self._progress(msg.get("params"))
-            return
-        rid = msg.get("id")
-        with self.lock:
-            p = self.pending.pop(rid, None) if valid_id(rid) else None
-        if p is None:
-            self.gw.log(f"server {self.name}: response dropped (no such request)")
-            return
-        p.outcome = "invalid" if result_bytes(msg) is None else "ok"
-        p.message = msg
-        p.event.set()
+        if "result" in msg or "error" in msg or "method" not in msg:  # a response; with a method, malformed (§3.6)
+            rid = msg.get("id")
+            with self.lock:
+                p = self.pending.pop(rid, None) if valid_id(rid) else None
+            if p is None:
+                self.gw.log(f"server {self.name}: response dropped (no such request)")
+                return
+            p.outcome = "invalid" if "method" in msg or result_bytes(msg) is None else "ok"
+            p.message = msg
+            p.event.set()
+        elif "id" in msg:  # a request from the server
+            if valid_id(msg["id"]):
+                self.send({"jsonrpc": "2.0", "id": msg["id"], "result": {}} if msg["method"] == "ping"
+                          else error(msg["id"], -32601, "Method not found"))
+        elif msg["method"] == "notifications/tools/list_changed":
+            self.changed += 1
+            self.gw.client_send({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
+        elif msg["method"] == "notifications/progress":
+            self._progress(msg.get("params"))
 
     def _progress(self, params: Any) -> None:
         """§3.5: numbers only, for a call still in the routing table, while the run may go on."""
@@ -640,13 +802,12 @@ class _Server:
         self.gw.client_send({"jsonrpc": "2.0", "method": "notifications/progress", "params": out})
 
 
-def _number(v: Any) -> bool:
-    return isinstance(v, (int, float)) and not isinstance(v, bool)
-
-
-def _strip(raw: bytes) -> bytes:
-    raw = raw[:-1] if raw.endswith(b"\n") else raw
-    return raw[:-1] if raw.endswith(b"\r") else raw
+def _stop_all(servers: list[_Server]) -> None:
+    threads = [threading.Thread(target=s.stop, daemon=True) for s in servers]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
 
 
 # ── the gateway ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -691,6 +852,7 @@ class Gateway:
         self._workers: list[threading.Thread] = []
         self._stop = threading.Event()
         self._disposition = "completed"
+        self._ending = False  # §8.2: past the wait for forwarded calls, nothing more is forwarded
         # The run (§6.1, §8): the lock, the run once started, the count of starts that failed before anything was
         # sealed, and whether the run can no longer be recorded (§8.4).
         self._lock = threading.Lock()
@@ -730,8 +892,10 @@ class Gateway:
             except (OSError, ValueError):
                 pass
 
-    def _answer(self, call: _ClientCall, msg: dict) -> None:
-        """Answers an outstanding request; a cancelled one gets no answer (§6.5)."""
+    def _answer(self, call: _ClientCall, msg: Optional[dict]) -> None:
+        """Answers an outstanding request (never under the run lock); a cancelled one gets no answer (§6.5)."""
+        if msg is None:
+            return
         with self._olock:
             if self._outstanding.get(call.id) is not call:
                 return
@@ -780,6 +944,8 @@ class Gateway:
         deadline = time.monotonic() + _END_WAIT
         for t in list(self._workers):
             t.join(max(0.0, deadline - time.monotonic()))
+        with self._olock:  # under the lock step 4 checks it with: a call is forwarded before this, or never
+            self._ending = True
         for s in self.servers:
             s.fail_all("timeout")  # what is still outstanding fails (§8.2, §3.6)
         for t in list(self._workers):
@@ -787,31 +953,39 @@ class Gateway:
         with self._lock:
             self._closed = True
             run = self.run
-            if run is not None and not run.halted and not run.is_broken and not run.is_finished \
-                    and not self._unrecordable:
-                try:
+            try:
+                if run is not None and run.halted:
+                    run.finish()  # seals nothing: the last delivery attempt of the halt's evidence
+                elif run is not None and not run.is_broken and not run.is_finished and not self._unrecordable:
                     run.finish(self._disposition)
                     self.log(f"run_end sealed ({self._disposition})")
-                except Exception as e:  # noqa: BLE001
-                    self.log(f"run_end could not be sealed ({type(e).__name__})")
-        for s in self.servers:
-            s.stop()
+            except Exception as e:  # noqa: BLE001
+                self.log(f"run_end could not be sealed ({type(e).__name__})")
+        _stop_all(self.servers)
 
     # the client
 
     def _read_client(self, reader: Any) -> None:
+        disposition = "completed"
         try:
-            for raw in iter(reader.readline, b""):
+            for line in _lines(reader):
                 try:
-                    self._client_line(_strip(raw))
-                except Exception as e:  # noqa: BLE001 — one bad line never stops the gateway
+                    self._client_line(line)
+                except Exception as e:  # noqa: BLE001 — one bad line never stops the gateway (MemoryError included)
                     self.log(f"client line not handled ({type(e).__name__})")
         except (OSError, ValueError):
-            pass
-        self.stop("completed")
+            pass  # stdin closed
+        except Exception as e:  # noqa: BLE001 — never silent
+            self.log(f"reading the client stopped ({type(e).__name__})")
+            disposition = "aborted"
+        self.stop(disposition)
 
-    def _client_line(self, line: bytes) -> None:
+    def _client_line(self, line: Optional[bytes]) -> None:
         if self._stop.is_set():  # ending (§8.2): nothing new is taken on
+            return
+        if line is None:
+            self.log("client line dropped (longer than 16 MiB)")
+            self.client_send(error(None, -32700, "Parse error"))
             return
         with self._olock:
             answer, msg = read_client_line(line, self._outstanding)
@@ -835,10 +1009,17 @@ class Gateway:
         call = _ClientCall(msg["id"], msg["method"])
         with self._olock:
             self._outstanding[msg["id"]] = call
-        target = self._tools_list if msg["method"] == "tools/list" else self._tools_call
-        worker = threading.Thread(target=target, args=(call, msg), daemon=True, name=f"{NAME}-call")
+        worker = threading.Thread(target=self._work, args=(call, msg), daemon=True, name=f"{NAME}-call")
         self._workers = [t for t in self._workers if t.is_alive()] + [worker]
         worker.start()
+
+    def _work(self, call: _ClientCall, msg: dict) -> None:
+        try:
+            (self._tools_list if call.method == "tools/list" else self._tools_call)(call, msg)
+        except Exception as e:  # noqa: BLE001 — fail closed: an unexpected failure still answers, with no result
+            self.log(f"{call.method} failed ({type(e).__name__})")
+            self._answer(call, self._refusal(call, "unavailable") if call.method == "tools/call"
+                         else error(call.id, -32603, "Internal error"))
 
     def _cancel(self, request_id: Any) -> None:
         """§6.5."""
@@ -877,88 +1058,103 @@ class Gateway:
             return "unavailable"
         return None
 
-    def _refuse(self, call: _ClientCall, reason: str, rules: Any = (), halted: Optional[bool] = None) -> None:
+    def _refusal(self, call: _ClientCall, reason: str, rules: Any = (), halted: Optional[bool] = None) -> dict:
         if halted is None:
             halted = self.run is not None and self.run.halted
         self.log(f"tools/call refused ({reason}{', rules ' + ', '.join(rules) if rules else ''})")
-        self._answer(call, refusal(call.id, reason, rules, halted))
+        return refusal(call.id, reason, rules, halted)
 
     def _tools_call(self, call: _ClientCall, msg: dict) -> None:
         answer, entry = call_answer(msg, self._lookup)
         if answer is not None:
-            self._answer(call, answer)
-            return
+            return self._answer(call, answer)
         params = msg.get("params", {})
-        server_name, tool = parse_tool_id(params["name"])  # type: ignore[misc]
-        server, tid = self._by_name[server_name], params["name"]
-        arguments = argument_bytes(params)
-        meta = params.get("_meta")
-        token = meta.get("progressToken") if isinstance(meta, dict) and valid_id(meta.get("progressToken")) else None
-        forward: dict = {"name": tool}
-        if "arguments" in params:
-            forward["arguments"] = params["arguments"]  # written in JCS form: the argument bytes
-        if token is not None:
-            forward["_meta"] = {"progressToken": token}
+        server = self._by_name[parse_tool_id(params["name"])[0]]  # type: ignore[index]
         failures = self._start_failures
-        with self._lock:
-            reason = self.run_state()  # step 1
-            if reason is not None:
-                return self._refuse(call, reason)
-            if self.run is None:  # step 2
-                if failures != self._start_failures:  # a concurrent first call's start failed: take its outcome
-                    return self._refuse(call, "unavailable")
-                refused = self._start()
-                if refused is not None:
-                    return self._refuse(call, *refused)
-            try:  # step 3
-                sealed = self.run.begin_tool_call(tid, arguments, consequential=tid in self._consequential,  # type: ignore[union-attr]
-                                                  definition=canonicalize(entry))
-            except PolicyDenied as e:
-                return self._refuse(call, e.reason, e.rules, e.halted)
-            except RunHalted:
-                return self._refuse(call, "halted", halted=True)
-            except Exception as e:  # noqa: BLE001 — a sealing failure (§8.4)
-                return self._unrecordable_now(call, e)
-            with self._olock:  # step 4; under this lock too, so a cancellation sees the call as forwarded or not
-                cancelled = call.cancelled
-                reason = None if cancelled else self.run_state()
-                if not cancelled and reason is None:
-                    rid, pending = server.begin("tools/call", forward, check=self.run_state, token=token)
-                    call.forwarded = (server, rid)
-            if cancelled:
-                return None
-            if reason is not None:
-                return self._refuse(call, reason)
-        self.log(f"tools/call {tid} forwarded (use id {sealed.use_id})")
+        with self._lock:  # steps 1-4; the answer is sent after the lock is released
+            step = self._decide(call, params, entry, server, failures)  # type: ignore[arg-type]
+        if not isinstance(step, tuple):
+            return self._answer(call, step)
+        sealed, rid, pending = step
+        self.log(f"tools/call {params['name']} forwarded (use id {sealed.use_id})")
         outcome, response = server.wait(rid, pending, self.cfg["call_timeout"])
         if outcome == "cancelled":
             return None
         if outcome in ("halted", "unavailable"):  # dropped by the writer
-            return self._refuse(call, outcome)
+            return self._answer(call, self._refusal(call, outcome))
         if outcome != "ok":
-            self.log(f"tools/call {tid} failed ({outcome})")
+            self.log(f"tools/call {params['name']} failed ({outcome})")
             return self._answer(call, error(call.id, -32603, _FAILED_CALL[outcome]))
-        member = "result" if "result" in response else "error"  # type: ignore[operator]
         with self._lock:  # step 5
+            reply = self._seal_result(call, sealed, response)  # type: ignore[arg-type]
+        return self._answer(call, reply)
+
+    def _decide(self, call: _ClientCall, params: dict, entry: dict, server: _Server,
+                failures: int) -> Union[None, dict, tuple]:
+        """Steps 1-4 under the run lock: None (cancelled: no answer), the answer, or (the sealed call, the gateway's
+        id, its pending request) once forwarded."""
+        if call.cancelled:  # §6.5: nothing is sealed for a call cancelled before it was decided
+            return None
+        reason = self.run_state()  # step 1
+        if reason is not None:
+            return self._refusal(call, reason)
+        if self.run is None:  # step 2
+            if failures != self._start_failures:  # a concurrent first call's start failed: take its outcome
+                return self._refusal(call, "unavailable")
+            refused = self._start()
+            if refused is not None:
+                return self._refusal(call, *refused)
+        tid = params["name"]
+        try:  # step 3
+            sealed = self.run.begin_tool_call(tid, argument_bytes(params),  # type: ignore[union-attr]
+                                              consequential=tid in self._consequential, definition=canonicalize(entry))
+        except PolicyDenied as e:
+            return self._refusal(call, e.reason, e.rules, e.halted)
+        except RunHalted:
+            return self._refusal(call, "halted", halted=True)
+        except Exception as e:  # noqa: BLE001 — a sealing failure (§8.4)
+            return self._unrecordable_now(call, e)
+        forward: dict = {"name": parse_tool_id(tid)[1]}  # type: ignore[index]
+        if "arguments" in params:
+            forward["arguments"] = params["arguments"]  # written in JCS form: the argument bytes
+        meta = params.get("_meta")
+        token = meta.get("progressToken") if isinstance(meta, dict) and valid_id(meta.get("progressToken")) else None
+        if token is not None:
+            forward["_meta"] = {"progressToken": token}
+        with self._olock:  # step 4; under this lock too, so a cancellation and the end see it forwarded or not
             if call.cancelled:
                 return None
+            if self._ending:
+                self.log(f"tools/call {tid} not forwarded (the gateway is ending)")
+                return error(call.id, -32603, "Server timeout")
             reason = self.run_state()
-            if reason is not None:
-                return self._refuse(call, reason)
-            try:
-                sealed.complete(result_bytes(response))  # type: ignore[arg-type]
-            except RunHalted:
-                if sealed._result is None:  # halted before its result was sealed
-                    return self._refuse(call, "halted", halted=True)
-            except Exception as e:  # noqa: BLE001
-                return self._unrecordable_now(call, e)
-        self._answer(call, {"jsonrpc": "2.0", "id": call.id, member: response[member]})  # type: ignore[index]
-        return None
+            if reason is None:
+                rid, pending = server.begin("tools/call", forward, check=self.run_state, token=token)
+                call.forwarded = (server, rid)
+                return sealed, rid, pending
+        return self._refusal(call, reason)
 
-    def _unrecordable_now(self, call: _ClientCall, e: BaseException) -> None:
+    def _seal_result(self, call: _ClientCall, sealed: Any, response: dict) -> Optional[dict]:
+        """Step 5 under the run lock: the answer to relay (the sealed bytes), a refusal, or None (cancelled)."""
+        if call.cancelled:
+            return None
+        reason = self.run_state()
+        if reason is not None:
+            return self._refusal(call, reason)
+        try:
+            sealed.complete(result_bytes(response))
+        except RunHalted:
+            if sealed._result is None:  # halted before its result was sealed
+                return self._refusal(call, "halted", halted=True)
+        except Exception as e:  # noqa: BLE001
+            return self._unrecordable_now(call, e)
+        member = "result" if "result" in response else "error"
+        return {"jsonrpc": "2.0", "id": call.id, member: response[member]}
+
+    def _unrecordable_now(self, call: _ClientCall, e: BaseException) -> dict:
         self._unrecordable = True
         self.log(f"sealing failed ({type(e).__name__}): the run can no longer be recorded")
-        self._refuse(call, "unavailable")
+        return self._refusal(call, "unavailable")
 
     def _start(self) -> Optional[tuple[str, list, bool]]:
         """§8.1, under the run lock: None when the run started, else the refusal (reason, rules, runHalted)."""
@@ -994,7 +1190,7 @@ def _say(text: str) -> None:
 
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog=NAME, description="Guard an agent's MCP tool calls with a Sigill policy.")
-    parser.add_argument("--version", action="version", version=f"{NAME} {_version()}")
+    parser.add_argument("--version", action="version", version=_version())
     sub = parser.add_subparsers(dest="command", required=True)
     for name, text in (("run", "serve the MCP client on stdin/stdout"), ("pin", "print the Tool entities to pin")):
         sub.add_parser(name, help=text).add_argument("--config", required=True, help="the configuration file")

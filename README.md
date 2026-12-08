@@ -832,6 +832,12 @@ Also accepted: `baseUrl` (https; http only to a loopback host), `activity` (defa
 must be a [Control Set v2](spec/agent-policy-control-set-v2.md) document. The API key is read
 from `SIGILL_API_KEY` only, and is never passed to the servers.
 
+A server's `command` with a `/` (or on Windows a `\`) is a path, relative to the configuration's
+directory. A bare name is looked up in the absolute directories of `PATH` only, never in the
+working directory; on Unix the file must be executable. On Windows `PATHEXT` is tried for a name
+without an extension, and a `.bat` or `.cmd` file is never found by name: `npx` is `npx.cmd`
+there, so write `"command": "cmd", "args": ["/c", "npx", ...]` or give the full path.
+
 Tools are named `mcp__<server>__<tool>` everywhere Sigill sees them: in the list the client
 gets, in each sealed `tool_call`, and as the `Tool` entity in the control set. To pin the
 servers' tool definitions, run
