@@ -8,6 +8,11 @@ This document is the normative specification of the **AI Evidence Envelope, vers
 > [`AiEvidenceEnvelopeV2`](./ai-evidence-envelope-v2.md). v1 envelopes remain
 > verifiable indefinitely.
 
+> **Agent profiles:** the agent evidence specifications live beside this one, e.g.
+> [Agent Enforcement v1](./agent-enforcement-v1.md) and the
+> [Agent MCP Gateway v1](./agent-mcp-gateway-v1.md), which applies its guard to agents that
+> reach their tools over MCP.
+
 The envelope is a tamper-evident record of an AI generation call. It is designed to be:
 
 - **Reusable** across business domains (nothing here is consumer-specific or business-domain-specific).

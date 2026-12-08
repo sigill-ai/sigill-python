@@ -1,0 +1,719 @@
+{
+ "toolIds": {
+  "pairs": [
+   {
+    "server": "fs",
+    "tool": "read_file",
+    "toolId": "mcp__fs__read_file"
+   },
+   {
+    "server": "my_server",
+    "tool": "read",
+    "toolId": "mcp__my_server__read"
+   },
+   {
+    "server": "gh",
+    "tool": "issues__create",
+    "toolId": "mcp__gh__issues__create"
+   },
+   {
+    "server": "a-b",
+    "tool": "x.y",
+    "toolId": "mcp__a-b__x.y"
+   },
+   {
+    "server": "fs",
+    "tool": "__init",
+    "toolId": "mcp__fs____init"
+   },
+   {
+    "server": "S1",
+    "tool": "Tool-Name.v2",
+    "toolId": "mcp__S1__Tool-Name.v2"
+   },
+   {
+    "server": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "tool": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+    "toolId": "mcp__xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx__yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+   }
+  ],
+  "parse": [
+   {
+    "toolId": "mcp__fs__read_file",
+    "server": "fs",
+    "tool": "read_file"
+   },
+   {
+    "toolId": "mcp__gh__issues__create",
+    "server": "gh",
+    "tool": "issues__create"
+   },
+   {
+    "toolId": "mcp__fs____init",
+    "server": "fs",
+    "tool": "__init"
+   },
+   {
+    "toolId": "mcp__my_server__read",
+    "server": "my_server",
+    "tool": "read"
+   },
+   {
+    "toolId": "mcp__fs",
+    "invalid": true
+   },
+   {
+    "toolId": "mcp__fs__",
+    "invalid": true
+   },
+   {
+    "toolId": "mcp____x",
+    "invalid": true
+   },
+   {
+    "toolId": "fs__read_file",
+    "invalid": true
+   },
+   {
+    "toolId": "MCP__fs__read_file",
+    "invalid": true
+   },
+   {
+    "toolId": "mcp__fs_x",
+    "invalid": true
+   },
+   {
+    "toolId": "mcp___fs__x",
+    "invalid": true
+   },
+   {
+    "toolId": "mcp__fs___x",
+    "server": "fs",
+    "tool": "_x"
+   },
+   {
+    "toolId": "mcp__f s__x",
+    "invalid": true
+   },
+   {
+    "toolId": "mcp__fs__read file",
+    "invalid": true
+   }
+  ]
+ },
+ "definitions": [
+  {
+   "server": "fs",
+   "index": 0,
+   "toolId": "mcp__fs__read_file",
+   "canonical": "{\"description\":\"Read a file. Slashes: / and / and /.\",\"inputSchema\":{\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"],\"type\":\"object\"},\"name\":\"read_file\"}",
+   "definitionSha256": "772305b8fc8293cfa5e2bd0552c4f66bbe99e91e31db8ac19c8d6ed518a4ce3e"
+  },
+  {
+   "server": "fs",
+   "index": 1,
+   "toolId": "mcp__fs__write_file",
+   "canonical": "{\"annotations\":{\"destructiveHint\":true,\"readOnlyHint\":false},\"description\":\"Write a file.\",\"inputSchema\":{\"properties\":{\"content\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"}},\"required\":[\"path\",\"content\"],\"type\":\"object\"},\"name\":\"write_file\"}",
+   "definitionSha256": "80f90a6649d14ae3086a4d5779bfd9390161c4c6437e4bd12dc0abc7f6f0a5a3"
+  },
+  {
+   "server": "crm-api",
+   "index": 0,
+   "toolId": "mcp__crm-api__customers.update_address",
+   "canonical": "{\"_meta\":{\"example.com/key-order\":{\"\":4,\"Z\":2,\"_\":3,\"a\":1,\"é\":\"e-acute\",\"€\":\"euro\",\"😀\":\"emoji\",\"！\":\"fullwidth\"}},\"description\":\"Literal é € 😀, escaped é € 😀, line separator  , control \\u001f, tab \\t, quote \\\", backslash \\\\.\",\"inputSchema\":{\"properties\":{\"id\":{\"maximum\":9007199254740991,\"minimum\":1,\"type\":\"integer\"},\"limit\":{\"default\":1500,\"examples\":[1.23456,1,0.1,5e-324],\"type\":\"integer\"},\"weight\":{\"exclusiveMinimum\":0,\"maximum\":125,\"minimum\":1e-7,\"multipleOf\":0.000001,\"type\":\"number\"}},\"required\":[\"id\"],\"type\":\"object\"},\"name\":\"customers.update_address\",\"title\":\"Kundeadresse – oppdater\"}",
+   "definitionSha256": "291c908b2359a5778bde5c051ca9e80f2c6c5142cf20f2d83a72767d94e20cf3"
+  },
+  {
+   "server": "crm-api",
+   "index": 1,
+   "toolId": "mcp__crm-api__issues__create",
+   "canonical": "{\"description\":\"A tool name that contains two underscores.\",\"inputSchema\":{\"type\":\"object\"},\"name\":\"issues__create\"}",
+   "definitionSha256": "c4386c13d151f9252f5db81e00fde3778f8b983ced8452c1f0e323d4bbf44792"
+  },
+  {
+   "server": "my_tools",
+   "index": 0,
+   "toolId": "mcp__my_tools__ok.tool-1_x",
+   "canonical": "{\"inputSchema\":{\"type\":\"object\"},\"name\":\"ok.tool-1_x\"}",
+   "definitionSha256": "894adecb82a8c183556e2815f139e12417267d6d659f73260b3f85aec21d55b2"
+  },
+  {
+   "server": "my_tools",
+   "index": 1,
+   "toolId": "mcp__my_tools____init",
+   "canonical": "{\"inputSchema\":{\"type\":\"object\"},\"name\":\"__init\"}",
+   "definitionSha256": "dbd736aba50096f1dfe156f89366aa96ce8fd4ca0eb1af1da9fcf7bb9efb19cf"
+  },
+  {
+   "server": "my_tools",
+   "index": 10,
+   "toolId": "mcp__my_tools__x2345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678",
+   "canonical": "{\"inputSchema\":{\"type\":\"object\"},\"name\":\"x2345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678\"}",
+   "definitionSha256": "840d47a757e1c8f7c9fd7eacc30b78dd70e06011b1fdc9f3a01047e6dbe2b4c5"
+  }
+ ],
+ "dropped": [
+  {
+   "server": "my_tools",
+   "index": 2,
+   "reason": "not_object"
+  },
+  {
+   "server": "my_tools",
+   "index": 3,
+   "reason": "invalid_name"
+  },
+  {
+   "server": "my_tools",
+   "index": 4,
+   "reason": "invalid_name"
+  },
+  {
+   "server": "my_tools",
+   "index": 5,
+   "reason": "invalid_name"
+  },
+  {
+   "server": "my_tools",
+   "index": 6,
+   "reason": "invalid_name"
+  },
+  {
+   "server": "my_tools",
+   "index": 7,
+   "reason": "invalid_name"
+  },
+  {
+   "server": "my_tools",
+   "index": 8,
+   "reason": "invalid_name"
+  },
+  {
+   "server": "my_tools",
+   "index": 9,
+   "reason": "invalid_name"
+  },
+  {
+   "server": "my_tools",
+   "index": 11,
+   "reason": "duplicate_name"
+  },
+  {
+   "server": "my_tools",
+   "index": 12,
+   "reason": "duplicate_name"
+  }
+ ],
+ "clientToolsList": {
+  "tools": [
+   {
+    "name": "mcp__fs__read_file",
+    "description": "Read a file. Slashes: / and / and /.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "path"
+     ]
+    }
+   },
+   {
+    "inputSchema": {
+     "required": [
+      "path",
+      "content"
+     ],
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      },
+      "content": {
+       "type": "string"
+      }
+     }
+    },
+    "name": "mcp__fs__write_file",
+    "annotations": {
+     "readOnlyHint": false,
+     "destructiveHint": true
+    },
+    "description": "Write a file."
+   },
+   {
+    "name": "mcp__crm-api__customers.update_address",
+    "title": "Kundeadresse – oppdater",
+    "description": "Literal é € 😀, escaped é € 😀, line separator  , control \u001f, tab \t, quote \", backslash \\.",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "integer",
+       "minimum": 1.0,
+       "maximum": 9007199254740991
+      },
+      "weight": {
+       "type": "number",
+       "multipleOf": 1e-06,
+       "exclusiveMinimum": -0.0,
+       "maximum": 125.0,
+       "minimum": 1e-07
+      },
+      "limit": {
+       "type": "integer",
+       "default": 1500.0,
+       "examples": [
+        1.23456,
+        1.0,
+        0.1,
+        5e-324
+       ]
+      }
+     },
+     "required": [
+      "id"
+     ]
+    },
+    "_meta": {
+     "example.com/key-order": {
+      "！": "fullwidth",
+      "😀": "emoji",
+      "é": "e-acute",
+      "€": "euro",
+      "a": 1,
+      "Z": 2,
+      "_": 3,
+      "": 4
+     }
+    }
+   },
+   {
+    "name": "mcp__crm-api__issues__create",
+    "description": "A tool name that contains two underscores.",
+    "inputSchema": {
+     "type": "object"
+    }
+   },
+   {
+    "name": "mcp__my_tools__ok.tool-1_x",
+    "inputSchema": {
+     "type": "object"
+    }
+   },
+   {
+    "name": "mcp__my_tools____init",
+    "inputSchema": {
+     "type": "object"
+    }
+   },
+   {
+    "name": "mcp__my_tools__x2345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678",
+    "inputSchema": {
+     "type": "object"
+    }
+   }
+  ]
+ },
+ "invalidResponses": [
+  "duplicate-member",
+  "integer-beyond-2^53",
+  "integral-exponent-beyond-2^53",
+  "non-finite-number",
+  "lone-surrogate",
+  "nested-deeper-than-64",
+  "tools-not-an-array"
+ ],
+ "arguments": [
+  {
+   "name": "absent",
+   "canonical": "{}",
+   "argumentsSha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+  },
+  {
+   "name": "empty",
+   "canonical": "{}",
+   "argumentsSha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+  },
+  {
+   "name": "simple",
+   "canonical": "{\"path\":\"/tmp/report.txt\"}",
+   "argumentsSha256": "1fe0cddf61747d07406bc523ce49d6615b9b8f06a4e72bde1e3d900b2ca31d9c"
+  },
+  {
+   "name": "key-order-unicode-numbers",
+   "canonical": "{\"\":{\"y\":{},\"z\":[]},\"a\":[100,0,5,1.25e-9,1e-7],\"b\":1,\"é\":\"é é\",\"😀\":true,\"！\":null}",
+   "argumentsSha256": "d42c941dd3cfc522848ba7df547f8744f574f0c442f82ddb2fcdbfdbf3526b66"
+  },
+  {
+   "name": "escapes",
+   "canonical": "{\"s\":\"/ \\u001f   \\\" \\\\ \\t \\n\"}",
+   "argumentsSha256": "8d5f285989450904ece8812fe9c0694afd261c0c24f26deb71986e7a80f92980"
+  }
+ ],
+ "results": [
+  {
+   "name": "content",
+   "canonical": "{\"result\":{\"content\":[{\"text\":\"done\",\"type\":\"text\"}],\"isError\":false}}",
+   "resultSha256": "50a09e79ef52529250b7bb1a4a650b6a24806c232f1bae18344b21d8c8212153"
+  },
+  {
+   "name": "tool-error",
+   "canonical": "{\"result\":{\"content\":[{\"text\":\"no such file\",\"type\":\"text\"}],\"isError\":true}}",
+   "resultSha256": "fda1042851d16801d133e2ccfd7a8a49e1a7d8a11bd52ecc2e54e4f947d216fe"
+  },
+  {
+   "name": "structured",
+   "canonical": "{\"result\":{\"content\":[{\"text\":\"{\\\"n\\\":2}\",\"type\":\"text\"}],\"structuredContent\":{\"n\":2}}}",
+   "resultSha256": "507b091865a9e3ee1c27b74f431b5b389eef5256a229301255c8c3183a7032a3"
+  },
+  {
+   "name": "jsonrpc-error",
+   "canonical": "{\"error\":{\"code\":-32602,\"message\":\"Unknown tool: write_file\"}}",
+   "resultSha256": "29b04b97305ac100458f48a31b079cd56bae57df3ea7f897f814c1b796130e89"
+  }
+ ],
+ "refusals": [
+  {
+   "name": "rule",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "Sigill gateway refused this tool call (rule). Denied by policy rule no-writes-outside-tmp. The tool was not run."
+      }
+     ],
+     "isError": true,
+     "_meta": {
+      "ai.sigill/refusal": {
+       "reason": "rule",
+       "runHalted": false,
+       "rules": [
+        "no-writes-outside-tmp"
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "rule-two-rules-halted",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": "call-12",
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "Sigill gateway refused this tool call (rule). Denied by policy rules deny-refund, halt-refund-loop. The tool was not run. The run is halted: every further tool call will be refused."
+      }
+     ],
+     "isError": true,
+     "_meta": {
+      "ai.sigill/refusal": {
+       "reason": "rule",
+       "runHalted": true,
+       "rules": [
+        "deny-refund",
+        "halt-refund-loop"
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "rule-error",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": 8,
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "Sigill gateway refused this tool call (rule_error). Policy rule export-weight could not be evaluated. The tool was not run."
+      }
+     ],
+     "isError": true,
+     "_meta": {
+      "ai.sigill/refusal": {
+       "reason": "rule_error",
+       "runHalted": false,
+       "rules": [
+        "export-weight"
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "unknown-tool",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": 9,
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "Sigill gateway refused this tool call (unknown_tool). The tool is not declared in the control set. The tool was not run."
+      }
+     ],
+     "isError": true,
+     "_meta": {
+      "ai.sigill/refusal": {
+       "reason": "unknown_tool",
+       "runHalted": false
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "unknown-tool-halted",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": 10,
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "Sigill gateway refused this tool call (unknown_tool). The tool is not declared in the control set. The tool was not run. The run is halted: every further tool call will be refused."
+      }
+     ],
+     "isError": true,
+     "_meta": {
+      "ai.sigill/refusal": {
+       "reason": "unknown_tool",
+       "runHalted": true
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "tool-changed",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": 11,
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "Sigill gateway refused this tool call (tool_changed). The tool's definition differs from the one pinned in the control set. The tool was not run."
+      }
+     ],
+     "isError": true,
+     "_meta": {
+      "ai.sigill/refusal": {
+       "reason": "tool_changed",
+       "runHalted": false
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "unavailable-engine",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": 12,
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "Sigill gateway refused this tool call (unavailable). The call could not be evaluated or recorded. No result is returned. The run is halted: every further tool call will be refused."
+      }
+     ],
+     "isError": true,
+     "_meta": {
+      "ai.sigill/refusal": {
+       "reason": "unavailable",
+       "runHalted": true
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "unavailable-sealing",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": 13,
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "Sigill gateway refused this tool call (unavailable). The call could not be evaluated or recorded. No result is returned."
+      }
+     ],
+     "isError": true,
+     "_meta": {
+      "ai.sigill/refusal": {
+       "reason": "unavailable",
+       "runHalted": false
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "configuration-locked",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "Sigill gateway refused this tool call (configuration_locked). The agent's configuration differs from the one locked in the control set. The tool was not run. The run is halted: every further tool call will be refused."
+      }
+     ],
+     "isError": true,
+     "_meta": {
+      "ai.sigill/refusal": {
+       "reason": "configuration_locked",
+       "runHalted": true
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "start-halt-rule",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "Sigill gateway refused this tool call (rule). Denied by policy rule no-runs-on-weekends. The tool was not run. The run is halted: every further tool call will be refused."
+      }
+     ],
+     "isError": true,
+     "_meta": {
+      "ai.sigill/refusal": {
+       "reason": "rule",
+       "runHalted": true,
+       "rules": [
+        "no-runs-on-weekends"
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "halted",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": 14,
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "Sigill gateway refused this tool call (halted). The run was halted. No result is returned."
+      }
+     ],
+     "isError": true,
+     "_meta": {
+      "ai.sigill/refusal": {
+       "reason": "halted",
+       "runHalted": true
+      }
+     }
+    }
+   }
+  }
+ ],
+ "protocolErrors": [
+  {
+   "name": "batch",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": null,
+    "error": {
+     "code": -32600,
+     "message": "Invalid Request"
+    }
+   }
+  },
+  {
+   "name": "duplicate-member",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": null,
+    "error": {
+     "code": -32700,
+     "message": "Parse error"
+    }
+   }
+  },
+  {
+   "name": "not-json",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": null,
+    "error": {
+     "code": -32700,
+     "message": "Parse error"
+    }
+   }
+  },
+  {
+   "name": "tools-call-notification",
+   "message": null
+  },
+  {
+   "name": "unknown-server",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": 4,
+    "error": {
+     "code": -32602,
+     "message": "Unknown tool"
+    }
+   }
+  },
+  {
+   "name": "malformed-tool-id",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": 5,
+    "error": {
+     "code": -32602,
+     "message": "Unknown tool"
+    }
+   }
+  },
+  {
+   "name": "arguments-not-an-object",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": 6,
+    "error": {
+     "code": -32602,
+     "message": "Invalid arguments"
+    }
+   }
+  },
+  {
+   "name": "tools-list-with-cursor",
+   "message": {
+    "jsonrpc": "2.0",
+    "id": "l2",
+    "error": {
+     "code": -32602,
+     "message": "Invalid cursor"
+    }
+   }
+  }
+ ]
+}

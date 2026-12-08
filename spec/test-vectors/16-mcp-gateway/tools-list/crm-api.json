@@ -1,0 +1,24 @@
+{
+  "tools": [
+    {
+      "name": "customers.update_address",
+      "title": "Kundeadresse – oppdater",
+      "description": "Literal é € 😀, escaped é € 😀, line separator  , control \u001F, tab \t, quote \", backslash \\.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "integer", "minimum": 1.0, "maximum": 9007199254740991},
+          "weight": {"type": "number", "multipleOf": 0.000001, "exclusiveMinimum": -0.0, "maximum": 12.5e1, "minimum": 1E-7},
+          "limit": {"type": "integer", "default": 1.5E+3, "examples": [123.456e-2, 100e-2, 0.1, 5e-324]}
+        },
+        "required": ["id"]
+      },
+      "_meta": {"example.com/key-order": {"！": "fullwidth", "😀": "emoji", "é": "e-acute", "€": "euro", "a": 1, "Z": 2, "_": 3, "": 4}}
+    },
+    {
+      "name": "issues__create",
+      "description": "A tool name that contains two underscores.",
+      "inputSchema": {"type": "object"}
+    }
+  ]
+}

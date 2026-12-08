@@ -1,0 +1,13 @@
+{"tools": [
+  {
+    "name": "read_file",
+    "description": "Read a file. Slashes: / and \/ and /.",
+    "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}
+  },
+  {
+    "inputSchema": {"required": ["path", "content"], "type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}}},
+    "name": "write_file",
+    "annotations": {"readOnlyHint": false, "destructiveHint": true},
+    "description": "Write a file."
+  }
+]}
