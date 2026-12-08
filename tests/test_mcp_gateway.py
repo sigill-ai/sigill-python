@@ -484,7 +484,7 @@ def test_a_bare_command_is_looked_up_in_path_only(tmp_path: Path, monkeypatch: p
     assert gw.find_in_path("gw-test-tool") is None
     (on_path / name).write_bytes(b"#!/bin/sh\n")
     os.chmod(on_path / name, 0o755)
-    assert gw.find_in_path("gw-test-tool") == str(on_path / name)
+    assert os.path.normcase(gw.find_in_path("gw-test-tool")) == os.path.normcase(str(on_path / name))
 
 
 @pytest.mark.skipif(os.name != "nt", reason="PATHEXT and .cmd scripts are Windows")
