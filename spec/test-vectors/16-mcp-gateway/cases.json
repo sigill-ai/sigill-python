@@ -1,0 +1,480 @@
+{
+ "gatewayVersion": "1.0.0",
+ "servers": [
+  "fs",
+  "crm-api",
+  "my_tools",
+  "broken"
+ ],
+ "toolIds": {
+  "pairs": [
+   [
+    "fs",
+    "read_file"
+   ],
+   [
+    "my_server",
+    "read"
+   ],
+   [
+    "gh",
+    "issues__create"
+   ],
+   [
+    "a-b",
+    "x.y"
+   ],
+   [
+    "fs",
+    "__init"
+   ],
+   [
+    "S1",
+    "Tool-Name.v2"
+   ],
+   [
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+   ]
+  ],
+  "invalidServers": [
+   "",
+   "my__server",
+   "_fs",
+   "fs_",
+   "-fs",
+   "fs-",
+   "fs.x",
+   "f s",
+   "fü",
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "a_-b",
+   "fs\n"
+  ],
+  "invalidTools": [
+   "",
+   "read file",
+   "read/file",
+   "read:file",
+   "läs",
+   "tab\tname",
+   "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+   "emoji😀",
+   "read_file\n"
+  ],
+  "parse": [
+   "mcp__fs__read_file",
+   "mcp__gh__issues__create",
+   "mcp__fs____init",
+   "mcp__my_server__read",
+   "mcp__fs___x",
+   "mcp__fs",
+   "mcp__fs__",
+   "mcp____x",
+   "fs__read_file",
+   "MCP__fs__read_file",
+   "mcp__fs_x",
+   "mcp___fs__x",
+   "mcp__f s__x",
+   "mcp__fs__read file",
+   "mcp__fs__read_file\n",
+   "\nmcp__fs__read_file",
+   "mcp__fs__read_file "
+  ]
+ },
+ "strictJson": {
+  "accept": [
+   {
+    "name": "nested-exactly-64",
+    "text": "{\"tools\":[{\"name\":\"deep\",\"inputSchema\":{\"x\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}]}"
+   },
+   {
+    "name": "integer-2^53-1",
+    "text": "{\"tools\":[],\"n\":9007199254740991,\"m\":-9007199254740991}"
+   },
+   {
+    "name": "integral-float-within-range",
+    "text": "{\"tools\":[],\"n\":20.0,\"m\":2e1}"
+   },
+   {
+    "name": "fraction-beyond-2^53",
+    "text": "{\"tools\":[],\"n\":9007199254740993.5}"
+   },
+   {
+    "name": "underflow-to-zero",
+    "text": "{\"tools\":[],\"n\":1e-400}"
+   },
+   {
+    "name": "escaped-surrogate-pair",
+    "text": "{\"tools\":[],\"s\":\"\\ud83d\\ude00\"}"
+   }
+  ],
+  "reject": [
+   {
+    "name": "nested-65",
+    "text": "{\"tools\":[{\"name\":\"deep\",\"inputSchema\":{\"x\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}]}"
+   },
+   {
+    "name": "duplicate-member",
+    "text": "{\"tools\":[{\"name\":\"a\",\"name\":\"b\",\"inputSchema\":{\"type\":\"object\"}}]}"
+   },
+   {
+    "name": "integer-beyond-2^53",
+    "text": "{\"tools\":[],\"n\":9007199254740993}"
+   },
+   {
+    "name": "integral-float-beyond-2^53",
+    "text": "{\"tools\":[],\"n\":9007199254740993.0}"
+   },
+   {
+    "name": "integral-exponent-beyond-2^53",
+    "text": "{\"tools\":[],\"n\":9.007199254740993e15}"
+   },
+   {
+    "name": "non-finite-number",
+    "text": "{\"tools\":[],\"n\":1e400}"
+   },
+   {
+    "name": "lone-surrogate-escaped",
+    "text": "{\"tools\":[],\"s\":\"\\ud800\"}"
+   },
+   {
+    "name": "nan",
+    "text": "{\"tools\":[],\"n\":NaN}"
+   }
+  ]
+ },
+ "invalidLists": [
+  {
+   "name": "tools-not-an-array",
+   "text": "{\"tools\":{\"name\":\"a\"}}"
+  },
+  {
+   "name": "tools-missing",
+   "text": "{\"items\":[]}"
+  }
+ ],
+ "arguments": [
+  {
+   "name": "absent",
+   "text": null
+  },
+  {
+   "name": "empty",
+   "text": "{}"
+  },
+  {
+   "name": "simple",
+   "text": "{\"path\": \"/tmp/report.txt\"}"
+  },
+  {
+   "name": "key-order-unicode-numbers",
+   "text": "{\"b\": 1.0, \"a\": [1e2, -0.0, 0.5E1, 1.25e-9, 1e-7], \"\\uff01\": null, \"😀\": true, \"\\u00e9\": \"\\u00e9 é\", \"\": {\"z\": [], \"y\": {}}}"
+  },
+  {
+   "name": "escapes",
+   "text": "{\"s\": \"\\/ \\u001f \\u2028 \\\" \\\\ \\t \\n \\ud83d\\ude00\"}"
+  },
+  {
+   "name": "numbers-reduced-to-doubles",
+   "text": "{\"x\": 0.1000000000000000000001, \"y\": 1e-400, \"z\": 9007199254740993.5, \"w\": 123456789.123456789}"
+  }
+ ],
+ "invalidArguments": [
+  {
+   "name": "array",
+   "text": "[1, 2]"
+  },
+  {
+   "name": "string",
+   "text": "\"path\""
+  },
+  {
+   "name": "null",
+   "text": "null"
+  }
+ ],
+ "results": [
+  {
+   "name": "content",
+   "text": "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"done\"}],\"isError\":false}}"
+  },
+  {
+   "name": "tool-error",
+   "text": "{\"result\":{\"isError\":true,\"content\":[{\"text\":\"no such file\",\"type\":\"text\"}]},\"id\":8,\"jsonrpc\":\"2.0\"}"
+  },
+  {
+   "name": "structured",
+   "text": "{\"jsonrpc\":\"2.0\",\"id\":9,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"n\\\":2}\"}],\"structuredContent\":{\"n\":2.0}}}"
+  },
+  {
+   "name": "jsonrpc-error",
+   "text": "{\"jsonrpc\":\"2.0\",\"id\":10,\"error\":{\"code\":-32602,\"message\":\"Unknown tool: write_file\"}}"
+  },
+  {
+   "name": "both-result-and-error",
+   "text": "{\"jsonrpc\":\"2.0\",\"id\":11,\"result\":{\"content\":[]},\"error\":{\"code\":1,\"message\":\"x\"}}"
+  },
+  {
+   "name": "neither-result-nor-error",
+   "text": "{\"jsonrpc\":\"2.0\",\"id\":12}"
+  },
+  {
+   "name": "result-not-an-object",
+   "text": "{\"jsonrpc\":\"2.0\",\"id\":13,\"result\":\"done\"}"
+  }
+ ],
+ "refusals": [
+  {
+   "name": "rule",
+   "id": 7,
+   "reason": "rule",
+   "rules": [
+    "no-writes-outside-tmp"
+   ],
+   "runHalted": false
+  },
+  {
+   "name": "rule-two-rules-halted",
+   "id": "call-12",
+   "reason": "rule",
+   "rules": [
+    "deny-refund",
+    "halt-refund-loop"
+   ],
+   "runHalted": true
+  },
+  {
+   "name": "rule-error",
+   "id": 8,
+   "reason": "rule_error",
+   "rules": [
+    "export-weight"
+   ],
+   "runHalted": false
+  },
+  {
+   "name": "unknown-tool",
+   "id": 9,
+   "reason": "unknown_tool",
+   "runHalted": false
+  },
+  {
+   "name": "unknown-tool-halted",
+   "id": 10,
+   "reason": "unknown_tool",
+   "runHalted": true
+  },
+  {
+   "name": "tool-changed",
+   "id": 11,
+   "reason": "tool_changed",
+   "runHalted": false
+  },
+  {
+   "name": "unavailable-engine",
+   "id": 12,
+   "reason": "unavailable",
+   "runHalted": true
+  },
+  {
+   "name": "unavailable-sealing",
+   "id": 13,
+   "reason": "unavailable",
+   "runHalted": false
+  },
+  {
+   "name": "configuration-locked",
+   "id": 1,
+   "reason": "configuration_locked",
+   "runHalted": true
+  },
+  {
+   "name": "start-halt-rule",
+   "id": 1,
+   "reason": "rule",
+   "rules": [
+    "no-runs-on-weekends"
+   ],
+   "runHalted": true
+  },
+  {
+   "name": "halted",
+   "id": 14,
+   "reason": "halted",
+   "runHalted": true
+  }
+ ],
+ "gatewayAnswers": {
+  "outstanding": [
+   41,
+   "busy"
+  ],
+  "lines": [
+   {
+    "name": "initialize",
+    "line": "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{\"tasks\":{}},\"clientInfo\":{\"name\":\"some-client\",\"version\":\"9\"}}}"
+   },
+   {
+    "name": "ping",
+    "line": "{\"jsonrpc\":\"2.0\",\"id\":\"p1\",\"method\":\"ping\"}"
+   },
+   {
+    "name": "not-json",
+    "line": "{\"jsonrpc\":\"2.0\",\"id\":3,"
+   },
+   {
+    "name": "nan",
+    "line": "{\"jsonrpc\":\"2.0\",\"id\":42,\"method\":\"tools/call\",\"params\":{\"name\":\"mcp__fs__read_file\",\"arguments\":{\"n\":NaN}}}"
+   },
+   {
+    "name": "byte-order-mark",
+    "line": "﻿{\"jsonrpc\":\"2.0\",\"id\":43,\"method\":\"ping\"}"
+   },
+   {
+    "name": "not-strict-lone-surrogate-id",
+    "line": "{\"jsonrpc\":\"2.0\",\"id\":\"\\ud800\",\"method\":\"ping\"}"
+   },
+   {
+    "name": "batch",
+    "line": "[{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"mcp__fs__read_file\",\"arguments\":{\"path\":\"/tmp/a\"}}}]"
+   },
+   {
+    "name": "scalar",
+    "line": "42"
+   },
+   {
+    "name": "duplicate-member-id-readable",
+    "line": "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\",\"method\":\"tools/call\",\"params\":{\"name\":\"mcp__fs__read_file\",\"arguments\":{\"path\":\"/tmp/a\"}}}"
+   },
+   {
+    "name": "duplicate-id-member",
+    "line": "{\"jsonrpc\":\"2.0\",\"id\":2,\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"mcp__fs__read_file\",\"arguments\":{\"path\":\"/tmp/a\"}}}"
+   },
+   {
+    "name": "integer-beyond-2^53-in-arguments",
+    "line": "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"mcp__fs__read_file\",\"arguments\":{\"n\":9007199254740993}}}"
+   },
+   {
+    "name": "not-strict-id-outstanding",
+    "line": "{\"jsonrpc\":\"2.0\",\"id\":41,\"method\":\"tools/call\",\"params\":{\"name\":\"mcp__fs__read_file\",\"arguments\":{\"n\":9007199254740993}}}"
+   },
+   {
+    "name": "id-null",
+    "line": "{\"jsonrpc\":\"2.0\",\"id\":null,\"method\":\"tools/call\",\"params\":{\"name\":\"mcp__fs__read_file\",\"arguments\":{\"path\":\"/tmp/a\"}}}"
+   },
+   {
+    "name": "id-object",
+    "line": "{\"jsonrpc\":\"2.0\",\"id\":{\"n\":1},\"method\":\"tools/call\",\"params\":{\"name\":\"mcp__fs__read_file\",\"arguments\":{\"path\":\"/tmp/a\"}}}"
+   },
+   {
+    "name": "id-array",
+    "line": "{\"jsonrpc\":\"2.0\",\"id\":[1],\"method\":\"tools/call\",\"params\":{\"name\":\"mcp__fs__read_file\",\"arguments\":{\"path\":\"/tmp/a\"}}}"
+   },
+   {
+    "name": "id-boolean",
+    "line": "{\"jsonrpc\":\"2.0\",\"id\":true,\"method\":\"tools/call\",\"params\":{\"name\":\"mcp__fs__read_file\",\"arguments\":{\"path\":\"/tmp/a\"}}}"
+   },
+   {
+    "name": "id-fraction",
+    "line": "{\"jsonrpc\":\"2.0\",\"id\":1.5,\"method\":\"tools/call\",\"params\":{\"name\":\"mcp__fs__read_file\",\"arguments\":{\"path\":\"/tmp/a\"}}}"
+   },
+   {
+    "name": "id-integral-float",
+    "line": "{\"jsonrpc\":\"2.0\",\"id\":6.0,\"method\":\"tools/call\",\"params\":{\"name\":\"mcp__fs__read_file\",\"arguments\":[1]}}"
+   },
+   {
+    "name": "id-outstanding-integer",
+    "line": "{\"jsonrpc\":\"2.0\",\"id\":41,\"method\":\"tools/call\",\"params\":{\"name\":\"mcp__fs__read_file\",\"arguments\":{\"path\":\"/tmp/a\"}}}"
+   },
+   {
+    "name": "id-outstanding-string",
+    "line": "{\"jsonrpc\":\"2.0\",\"id\":\"busy\",\"method\":\"tools/call\",\"params\":{\"name\":\"mcp__fs__read_file\",\"arguments\":{\"path\":\"/tmp/a\"}}}"
+   },
+   {
+    "name": "missing-jsonrpc",
+    "line": "{\"id\":20,\"method\":\"ping\"}"
+   },
+   {
+    "name": "wrong-jsonrpc",
+    "line": "{\"jsonrpc\":\"1.0\",\"id\":21,\"method\":\"ping\"}"
+   },
+   {
+    "name": "method-not-a-string",
+    "line": "{\"jsonrpc\":\"2.0\",\"id\":22,\"method\":7}"
+   },
+   {
+    "name": "params-not-an-object",
+    "line": "{\"jsonrpc\":\"2.0\",\"id\":23,\"method\":\"tools/call\",\"params\":\"mcp__fs__read_file\"}"
+   },
+   {
+    "name": "method-and-result",
+    "line": "{\"jsonrpc\":\"2.0\",\"id\":24,\"method\":\"tools/call\",\"params\":{\"name\":\"mcp__fs__read_file\",\"arguments\":{\"path\":\"/tmp/a\"}},\"result\":{}}"
+   },
+   {
+    "name": "id-only",
+    "line": "{\"jsonrpc\":\"2.0\",\"id\":25}"
+   },
+   {
+    "name": "response-from-client",
+    "line": "{\"jsonrpc\":\"2.0\",\"id\":26,\"result\":{\"content\":[]}}"
+   },
+   {
+    "name": "tools-call-notification",
+    "line": "{\"jsonrpc\":\"2.0\",\"method\":\"tools/call\",\"params\":{\"name\":\"mcp__fs__read_file\",\"arguments\":{\"path\":\"/tmp/a\"}}}"
+   },
+   {
+    "name": "other-notification",
+    "line": "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/roots/list_changed\"}"
+   },
+   {
+    "name": "unknown-method",
+    "line": "{\"jsonrpc\":\"2.0\",\"id\":27,\"method\":\"resources/read\",\"params\":{\"uri\":\"file:///etc/passwd\"}}"
+   },
+   {
+    "name": "tasks-get",
+    "line": "{\"jsonrpc\":\"2.0\",\"id\":28,\"method\":\"tasks/get\",\"params\":{\"taskId\":\"t-1\"}}"
+   },
+   {
+    "name": "task-augmented-call",
+    "line": "{\"jsonrpc\":\"2.0\",\"id\":29,\"method\":\"tools/call\",\"params\":{\"name\":\"mcp__fs__read_file\",\"arguments\":{},\"task\":{\"ttl\":60000}}}"
+   },
+   {
+    "name": "unknown-server",
+    "line": "{\"jsonrpc\":\"2.0\",\"id\":30,\"method\":\"tools/call\",\"params\":{\"name\":\"mcp__nope__read_file\",\"arguments\":{}}}"
+   },
+   {
+    "name": "malformed-tool-id",
+    "line": "{\"jsonrpc\":\"2.0\",\"id\":31,\"method\":\"tools/call\",\"params\":{\"name\":\"read_file\",\"arguments\":{}}}"
+   },
+   {
+    "name": "tool-id-trailing-newline",
+    "line": "{\"jsonrpc\":\"2.0\",\"id\":32,\"method\":\"tools/call\",\"params\":{\"name\":\"mcp__fs__read_file\\u000a\",\"arguments\":{}}}"
+   },
+   {
+    "name": "tool-not-listed",
+    "line": "{\"jsonrpc\":\"2.0\",\"id\":33,\"method\":\"tools/call\",\"params\":{\"name\":\"mcp__fs__delete_file\",\"arguments\":{}}}"
+   },
+   {
+    "name": "tool-in-another-case",
+    "line": "{\"jsonrpc\":\"2.0\",\"id\":34,\"method\":\"tools/call\",\"params\":{\"name\":\"mcp__fs__READ_FILE\",\"arguments\":{}}}"
+   },
+   {
+    "name": "duplicate-name-tool",
+    "line": "{\"jsonrpc\":\"2.0\",\"id\":35,\"method\":\"tools/call\",\"params\":{\"name\":\"mcp__my_tools__twice\",\"arguments\":{}}}"
+   },
+   {
+    "name": "server-whose-list-failed",
+    "line": "{\"jsonrpc\":\"2.0\",\"id\":36,\"method\":\"tools/call\",\"params\":{\"name\":\"mcp__broken__fine\",\"arguments\":{}}}"
+   },
+   {
+    "name": "arguments-not-an-object",
+    "line": "{\"jsonrpc\":\"2.0\",\"id\":37,\"method\":\"tools/call\",\"params\":{\"name\":\"mcp__fs__read_file\",\"arguments\":[1]}}"
+   },
+   {
+    "name": "tools-list-with-cursor",
+    "line": "{\"jsonrpc\":\"2.0\",\"id\":\"l2\",\"method\":\"tools/list\",\"params\":{\"cursor\":\"abc\"}}"
+   }
+  ]
+ }
+}

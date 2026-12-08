@@ -1,0 +1,9 @@
+[
+  {"attrs":{"definitionSha256":"99ef842e724accb07314c32a4a0f13227f1a5b7ffcca9b06bf7b5408bf09a805"},"parents":[],"uid":{"id":"mcp__crm-api__customers.update_address","type":"Tool"}},
+  {"attrs":{"definitionSha256":"c4386c13d151f9252f5db81e00fde3778f8b983ced8452c1f0e323d4bbf44792"},"parents":[],"uid":{"id":"mcp__crm-api__issues__create","type":"Tool"}},
+  {"attrs":{"definitionSha256":"772305b8fc8293cfa5e2bd0552c4f66bbe99e91e31db8ac19c8d6ed518a4ce3e"},"parents":[],"uid":{"id":"mcp__fs__read_file","type":"Tool"}},
+  {"attrs":{"definitionSha256":"80f90a6649d14ae3086a4d5779bfd9390161c4c6437e4bd12dc0abc7f6f0a5a3"},"parents":[],"uid":{"id":"mcp__fs__write_file","type":"Tool"}},
+  {"attrs":{"definitionSha256":"dbd736aba50096f1dfe156f89366aa96ce8fd4ca0eb1af1da9fcf7bb9efb19cf"},"parents":[],"uid":{"id":"mcp__my_tools____init","type":"Tool"}},
+  {"attrs":{"definitionSha256":"894adecb82a8c183556e2815f139e12417267d6d659f73260b3f85aec21d55b2"},"parents":[],"uid":{"id":"mcp__my_tools__ok.tool-1_x","type":"Tool"}},
+  {"attrs":{"definitionSha256":"840d47a757e1c8f7c9fd7eacc30b78dd70e06011b1fdc9f3a01047e6dbe2b4c5"},"parents":[],"uid":{"id":"mcp__my_tools__x2345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678","type":"Tool"}}
+]

@@ -1,0 +1,16 @@
+{"tools": [
+  {"name": "ok.tool-1_x", "inputSchema": {"type": "object"}},
+  {"name": "__init", "inputSchema": {"type": "object"}},
+  "not an object",
+  {"description": "an entry without a name", "inputSchema": {"type": "object"}},
+  {"name": 42, "inputSchema": {"type": "object"}},
+  {"name": "", "inputSchema": {"type": "object"}},
+  {"name": "read file", "inputSchema": {"type": "object"}},
+  {"name": "read/file", "inputSchema": {"type": "object"}},
+  {"name": "read:file", "inputSchema": {"type": "object"}},
+  {"name": "l\u00e4s", "inputSchema": {"type": "object"}},
+  {"name": "x23456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789", "inputSchema": {"type": "object"}},
+  {"name": "x2345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678", "inputSchema": {"type": "object"}},
+  {"name": "twice", "description": "first", "inputSchema": {"type": "object"}},
+  {"name": "twice", "description": "second", "inputSchema": {"type": "object"}}
+]}
