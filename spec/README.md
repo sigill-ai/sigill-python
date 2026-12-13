@@ -11,7 +11,9 @@ This document is the normative specification of the **AI Evidence Envelope, vers
 > **Agent profiles:** the agent evidence specifications live beside this one, e.g.
 > [Agent Enforcement v1](./agent-enforcement-v1.md) and the
 > [Agent MCP Gateway v1](./agent-mcp-gateway-v1.md), which applies its guard to agents that
-> reach their tools over MCP.
+> reach their tools over MCP, and the
+> [Agent MCP Server Middleware v1](./agent-mcp-server-middleware-v1.md), which puts the same
+> guard inside an MCP server of your own.
 
 The envelope is a tamper-evident record of an AI generation call. It is designed to be:
 

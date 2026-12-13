@@ -148,18 +148,23 @@ _SENTENCES = {
 }
 
 
-def refusal(msg_id: Any, reason: str, rules: Any = (), run_halted: bool = False) -> dict:
-    """§7: the JSON-RPC result of a refused ``tools/call``."""
+def refusal_result(reason: str, rules: Any = (), run_halted: bool = False, *, who: str = "gateway") -> dict:
+    """§7: the tool result of a refused ``tools/call``. ``who`` names what refused: the gateway, or the guard of
+    the server middleware (agent-mcp-server-middleware-v1.md §6), which answers with the same reasons and sentences."""
     rules = list(rules or ())
     words = ("rule " if len(rules) == 1 else "rules ") + ", ".join(rules)
-    text = f"Sigill gateway refused this tool call ({reason}). " + _SENTENCES[reason].format(rules=words)
+    text = f"Sigill {who} refused this tool call ({reason}). " + _SENTENCES[reason].format(rules=words)
     if run_halted and reason != "halted":
         text += " The run is halted: every further tool call will be refused."
     meta: dict = {"reason": reason, "runHalted": run_halted}
     if rules:
         meta["rules"] = rules
-    return {"jsonrpc": "2.0", "id": msg_id, "result": {
-        "content": [{"type": "text", "text": text}], "isError": True, "_meta": {REFUSAL_META: meta}}}
+    return {"content": [{"type": "text", "text": text}], "isError": True, "_meta": {REFUSAL_META: meta}}
+
+
+def refusal(msg_id: Any, reason: str, rules: Any = (), run_halted: bool = False) -> dict:
+    """§7: the JSON-RPC result of a refused ``tools/call``."""
+    return {"jsonrpc": "2.0", "id": msg_id, "result": refusal_result(reason, rules, run_halted)}
 
 
 # ── the lenient read of a line that is not strict (§3.2) ────────────────────────────────────────────────────────

@@ -958,6 +958,77 @@ What v1 covers, and what it does not:
   the configuration or the control set controls the policy; keep both, and the API key, out of
   the agent's reach.
 
+### MCP server middleware: the guard inside your own server
+
+When the MCP server is yours — a product offered to agents, many tenants in one process — the
+guard goes inside it instead ([Agent MCP Server Middleware v1](spec/agent-mcp-server-middleware-v1.md)).
+One middleware covers every tool: each `tools/call` is sealed and decided before the tool's
+handler runs, a refused call never reaches the handler, and the result is sealed after it. The
+tools contain no Sigill code.
+
+```bash
+pip install 'sigill-sdk[mcp,policy]'   # the official MCP SDK 2.x (Python 3.10+) and the Cedar engine
+```
+
+```python
+from mcp.server.mcpserver import MCPServer
+from sigill_sdk import AgentPolicy
+from sigill_sdk.mcp_server import CachedResolver, RunContext, SigillMiddleware, ToolClass, definitions_of
+
+def who_is_calling(ctx) -> RunContext:
+    """Yours: read the authenticated request (ctx.request, ctx.meta) however your platform does."""
+    caller = authenticate(ctx)
+    return RunContext(session=caller.session_id, agent=AGENT,
+                      tenant=caller.firm, client=caller.client, user=caller.user)
+
+def control_set_for(run: RunContext):
+    """Yours: the control set this client approved, or None when it has given agents no mandate."""
+    document = mandates.get(run.tenant, run.client)
+    return AgentPolicy.control_set_from_document(document) if document else None
+
+guard = SigillMiddleware(
+    client, certificate_id=CERTIFICATE_ID,
+    resolve_run_context=who_is_calling,
+    control_sets=CachedResolver(control_set_for),    # asked once per run; cached for 5 minutes
+    on_missing="deny",                                # no mandate: refuse — or deny_consequential, observe
+    classify_tool=lambda name: ToolClass("write" if name in WRITES else "read", name in WRITES),
+    on_run_end=store_bundle,                          # (session, bundle): keep it with your own records
+    on_error=lambda stage, error: log.warning("guard: %s failed", stage, exc_info=error))
+
+server = MCPServer("ledger", middleware=[guard])
+guard.definitions = definitions_of(server)            # lets a control set pin each tool's definition
+
+@server.tool()
+def send_invoice(client: str, invoice: int, amount: str) -> str:   # no Sigill code here
+    ...
+```
+
+- **One run per session.** `RunContext.session` is your key for an agent session; its first tool
+  call starts a run under that client's control set, so the evidence states which mandate
+  applied. A session that is quiet for `idle_seconds` (30 minutes) ends as `completed`;
+  `await guard.end_session(key)` ends it now, `await guard.close()` at shutdown ends every open
+  run as `aborted`. A run lives in one process: route a session to one instance.
+- **Refusals** are tool results the model can read — `isError: true`, a sentence naming the
+  reason and the rule ids, and `_meta["ai.sigill/refusal"]` — the same as the gateway's.
+- **Fail closed.** When the caller, the mandate or the sealing is not available, the call is
+  refused (`unavailable`) and the tool does not run; a result that cannot be sealed is not
+  returned. `on_error` tells you why; the caller is told nothing more.
+- **Tool definitions.** With `definitions`, the tool's `tools/list` entry is sealed with each
+  call as a digest, and a control set can pin it (`pin_entities`): a tool whose description or
+  schema changed is then refused (`tool_changed`) until the control set carries the new digest.
+- **No mandate** is recorded too: the run starts under a fixed fallback control set
+  (`sigill-no-mandate`), and with `on_missing="deny"` every call is refused by rule `no-mandate`.
+- **What leaves the process**: digests, tool names, times, decisions and rule ids. Arguments,
+  results, tool definitions, and the tenant, client and user of the run context never do, in any
+  form. Tool names are sent as they are: do not put business data in them.
+
+Not in this version: recording human approvals (a rule that needs a bound approval refuses the
+call), and runs that outlive a process. The MCP SDK marks its middleware interface as subject to
+change within 2.x; this module is tested against `mcp` 2.3.
+
+[`examples/mcp_server.py`](examples/mcp_server.py) is a runnable server: an accounting firm, two
+clients with different mandates, three tools, and the runs it produced.
+
 ### Sub-agents: run trees
 
 An agent that starts sub-agents records each one as its own run, bound to the
