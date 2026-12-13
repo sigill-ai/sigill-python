@@ -527,8 +527,27 @@ def test_no_call_waits_for_another_sessions_run_to_end() -> None:
         live = await asyncio.wait_for(host.call("plumber", "read_ledger", session="live"), 2)  # does not wait for them
         assert _plain(live)["isError"] is False and host.bundles == {}
         release.set()
-        await _until(lambda: {"idle-1", "idle-2", "idle-3"} <= set(host.bundles))
-        assert host.guard._ending == []
+        await _until(lambda: {"idle-1", "idle-2", "idle-3"} <= set(host.bundles) and host.guard._ending == [])
+    asyncio.run(story())
+
+
+def test_shutdown_waits_until_the_host_has_the_bundles_the_sweeper_was_handing_over() -> None:
+    async def story() -> None:
+        import threading
+        now, release, handing = [0.0], threading.Event(), threading.Event()
+        host = Host(idle_seconds=600, clock=lambda: now[0])
+        handed = host.guard._on_run_end
+        host.guard._on_run_end = lambda key, bundle: (handing.set(), release.wait(5), handed(key, bundle))
+        await host.call("bakery", "read_ledger", session="idle")
+        now[0] = 700.0
+        await host.call("plumber", "read_ledger", session="live")
+        await _until(handing.is_set)  # the sweeper is inside the host's callback
+        closing = asyncio.ensure_future(host.guard.close())
+        await asyncio.sleep(0.05)
+        assert not closing.done() and "idle" not in host.bundles
+        release.set()
+        await asyncio.wait_for(closing, 5)
+        assert {"idle", "live"} <= set(host.bundles)
     asyncio.run(story())
 
 

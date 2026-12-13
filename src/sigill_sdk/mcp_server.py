@@ -432,17 +432,24 @@ class SigillMiddleware:
             for key in [k for k, s in self._sessions.items() if not s.active and now - s.last >= self._idle]:
                 self._retire(key, self._sessions.pop(key), "completed")
             if self._ending and self._sweeper is None:
-                self._sweeper = threading.Thread(target=self._drain, name="sigill-mcp-idle", daemon=True)
-                self._sweeper.start()
+                sweeper = threading.Thread(target=self._drain, name="sigill-mcp-idle", daemon=True)
+                try:
+                    sweeper.start()
+                except RuntimeError:  # no thread to be had: the runs stay listed for the next call, or close()
+                    return
+                self._sweeper = sweeper
 
     def _drain(self) -> None:
-        while True:
+        try:
+            while True:
+                with self._lock:
+                    if not self._ending:
+                        return
+                    item = self._ending[0]
+                self._finish_item(item)
+        finally:  # however it ends — a host hook can raise anything — the next sweep starts a new one
             with self._lock:
-                if not self._ending:
-                    self._sweeper = None
-                    return
-                item = self._ending[0]
-            self._finish_item(item)
+                self._sweeper = None
 
     def _finish_item(self, item: tuple) -> Any:
         bundle = self._finish(*item)
@@ -471,11 +478,13 @@ class SigillMiddleware:
                 self._notify("run_end", e)
                 bundle = run.to_bundle()
             state.bundle = bundle
-        if self._on_run_end is not None:
-            try:
-                self._on_run_end(key, bundle)
-            except Exception:  # noqa: BLE001 — the host's callback never breaks the server
-                pass
+            # Still under the lock: whoever else ends this session (a shutdown, while the sweeper is here) waits
+            # until the host has the bundle.
+            if self._on_run_end is not None:
+                try:
+                    self._on_run_end(key, bundle)
+                except Exception:  # noqa: BLE001 — the host's callback never breaks the server
+                    pass
         return bundle
 
     def _decide(self, state: _Session, ctx: RunContext, control_set: Optional[AgentControlSet], name: str,
