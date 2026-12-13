@@ -515,6 +515,11 @@ class AgentRun:
         return self._broken
 
     @property
+    def schema_version(self) -> str:
+        """The Execution Evidence ``schemaVersion`` of this run's events: ``"4"`` under a v2 policy control set."""
+        return self._schema_version
+
+    @property
     def is_finished(self) -> bool:
         """``run_end`` has been sealed."""
         return self._finished

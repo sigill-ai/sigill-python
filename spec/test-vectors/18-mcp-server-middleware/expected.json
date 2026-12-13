@@ -1,0 +1,235 @@
+{
+  "fallbackControlSets": {
+    "deny": {
+      "file": "fallback-deny.json",
+      "id": "sigill-no-mandate",
+      "version": "1",
+      "sha256": "130befe236ea45dd0893d96280075e0b7a68e21ac346da578d044f29f89714a3"
+    },
+    "deny_consequential": {
+      "file": "fallback-deny_consequential.json",
+      "id": "sigill-no-mandate-consequential",
+      "version": "1",
+      "sha256": "6ed8abe3094a01af083c2b106edee31004635e0b00538e1bb3c580fd3b189be3"
+    },
+    "observe": {
+      "file": "fallback-observe.json",
+      "id": "sigill-no-mandate-observe",
+      "version": "1",
+      "sha256": "9ac2faf91ebc7379e61d2288e40afc8f2db7d71e7618a57d09191a843e55e640"
+    }
+  },
+  "refusals": [
+    {
+      "name": "rule",
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Sigill guard refused this tool call (rule). Denied by policy rule no-writes-outside-tmp. The tool was not run."
+          }
+        ],
+        "isError": true,
+        "_meta": {
+          "ai.sigill/refusal": {
+            "reason": "rule",
+            "runHalted": false,
+            "rules": [
+              "no-writes-outside-tmp"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "rule-two-rules-halted",
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Sigill guard refused this tool call (rule). Denied by policy rules deny-refund, halt-refund-loop. The tool was not run. The run is halted: every further tool call will be refused."
+          }
+        ],
+        "isError": true,
+        "_meta": {
+          "ai.sigill/refusal": {
+            "reason": "rule",
+            "runHalted": true,
+            "rules": [
+              "deny-refund",
+              "halt-refund-loop"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "rule-error",
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Sigill guard refused this tool call (rule_error). Policy rule export-weight could not be evaluated. The tool was not run."
+          }
+        ],
+        "isError": true,
+        "_meta": {
+          "ai.sigill/refusal": {
+            "reason": "rule_error",
+            "runHalted": false,
+            "rules": [
+              "export-weight"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "unknown-tool",
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Sigill guard refused this tool call (unknown_tool). The tool is not declared in the control set. The tool was not run."
+          }
+        ],
+        "isError": true,
+        "_meta": {
+          "ai.sigill/refusal": {
+            "reason": "unknown_tool",
+            "runHalted": false
+          }
+        }
+      }
+    },
+    {
+      "name": "unknown-tool-halted",
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Sigill guard refused this tool call (unknown_tool). The tool is not declared in the control set. The tool was not run. The run is halted: every further tool call will be refused."
+          }
+        ],
+        "isError": true,
+        "_meta": {
+          "ai.sigill/refusal": {
+            "reason": "unknown_tool",
+            "runHalted": true
+          }
+        }
+      }
+    },
+    {
+      "name": "tool-changed",
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Sigill guard refused this tool call (tool_changed). The tool's definition differs from the one pinned in the control set. The tool was not run."
+          }
+        ],
+        "isError": true,
+        "_meta": {
+          "ai.sigill/refusal": {
+            "reason": "tool_changed",
+            "runHalted": false
+          }
+        }
+      }
+    },
+    {
+      "name": "unavailable-engine",
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Sigill guard refused this tool call (unavailable). The call could not be evaluated or recorded. No result is returned. The run is halted: every further tool call will be refused."
+          }
+        ],
+        "isError": true,
+        "_meta": {
+          "ai.sigill/refusal": {
+            "reason": "unavailable",
+            "runHalted": true
+          }
+        }
+      }
+    },
+    {
+      "name": "unavailable-sealing",
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Sigill guard refused this tool call (unavailable). The call could not be evaluated or recorded. No result is returned."
+          }
+        ],
+        "isError": true,
+        "_meta": {
+          "ai.sigill/refusal": {
+            "reason": "unavailable",
+            "runHalted": false
+          }
+        }
+      }
+    },
+    {
+      "name": "configuration-locked",
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Sigill guard refused this tool call (configuration_locked). The agent's configuration differs from the one locked in the control set. The tool was not run. The run is halted: every further tool call will be refused."
+          }
+        ],
+        "isError": true,
+        "_meta": {
+          "ai.sigill/refusal": {
+            "reason": "configuration_locked",
+            "runHalted": true
+          }
+        }
+      }
+    },
+    {
+      "name": "start-halt-rule",
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Sigill guard refused this tool call (rule). Denied by policy rule no-runs-on-weekends. The tool was not run. The run is halted: every further tool call will be refused."
+          }
+        ],
+        "isError": true,
+        "_meta": {
+          "ai.sigill/refusal": {
+            "reason": "rule",
+            "runHalted": true,
+            "rules": [
+              "no-runs-on-weekends"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "halted",
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Sigill guard refused this tool call (halted). The run was halted. No result is returned."
+          }
+        ],
+        "isError": true,
+        "_meta": {
+          "ai.sigill/refusal": {
+            "reason": "halted",
+            "runHalted": true
+          }
+        }
+      }
+    }
+  ]
+}
