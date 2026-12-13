@@ -1012,8 +1012,9 @@ def send_invoice(client: str, invoice: int, amount: str) -> str:   # no Sigill c
   for calls in flight — a call that is still running then gets no result — so end a session when
   it is quiet. A run lives in one process: route a session to one instance.
 - **The control set** your resolver returns must be a Control Set v2
-  (`AgentPolicy.control_set_from_document`), or `None` when there is none. Anything else refuses
-  the call: a run under another kind of document would be recorded but not guarded. Its `id` and
+  (`AgentPolicy.control_set_from_document`) with its `enforcement` member, or `None` when
+  there is none. Anything else refuses the call: a run under another kind of document would be
+  recorded but not guarded, and a control set that only observes says so (`"mode": "observe"`). Its `id` and
   `version` are sealed and sent, so name the kind of mandate in them, never the client.
 - **Refusals** are tool results the model can read — `isError: true`, a sentence naming the
   reason and the rule ids, and `_meta["ai.sigill/refusal"]` — the same as the gateway's. A

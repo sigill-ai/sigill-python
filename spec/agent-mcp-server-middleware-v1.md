@@ -82,7 +82,10 @@ one mandate.
 
 A value has no bytes when it holds a number that is an integer beyond ±(2^53 − 1), however it
 is written, or a number that is not finite (the I-JSON rule of Control Set v2 §2): every SDK
-seals the same bytes for a value, or none. Arguments without bytes refuse the call (§5); a
+seals the same bytes for a value, or none. So does a value with an object that repeats a member
+name, where the library still shows the repetition; where its parser has already kept one of the
+members (Python keeps the last), that value is what is sealed and what the tool runs with.
+Arguments without bytes refuse the call (§5); a
 result without bytes is not returned (§5 step 6); a definition without bytes is a definition
 that could not be looked up (§5 step 1).
 
@@ -189,9 +192,9 @@ Both last until the session ends (§7.3); the session's next call then starts a 
 | The host shuts the middleware down | `aborted` |
 | The run was halted, or its chain was stopped | none: the halt's `run_end` is already sealed, or nothing can be |
 
-Idle sessions are ended when a later call, of any session, arrives; an implementation MAY also
-end them on a timer. A session with a call in flight is not idle. A session that was taken out
-to be ended is ended, also when the request that noticed it is cancelled. The finished run's
+Idle sessions are taken out when a later call, of any session, arrives; an implementation MAY
+also do so on a timer. Their runs are ended off that call's path: no call waits for another
+session's `run_end`, and none can cancel it. A session with a call in flight is not idle. The finished run's
 bundle is handed to the host (`onRunEnd`), which is where the host stores it with its own
 records. A session whose run has ended starts a new run at its next call; the two runs are not
 linked in v1.
@@ -214,7 +217,9 @@ that a session produces one run per instance it reaches. A run holds at most 2,0
 
 The run's control set is what `controlSets` returns for the run context, asked once per run —
 also when several first calls of a session arrive together. It MUST be a Control Set v2 document
-with the policy content type: a run under anything else would be recorded but not guarded. It is
+with the policy content type and with its `enforcement` member: a run under anything else would
+be recorded but not guarded, and a control set that only observes says so (`"mode": "observe"`)
+rather than leaving the member out. It is
 bound at `run_start` like any control set, so the run states which mandate applied; a mandate
 that changes later applies to the session's next run.
 
@@ -287,6 +292,9 @@ client or a person.
 - **The tools are the host's code.** A tool that changes its result object after returning it,
   or a `tools/list` that is rewritten outside the server's own list, is outside what the guard
   can state.
+- **The session key is the host's.** The first context to use a key owns the session (§3). A
+  key a caller can choose lets it keep another caller out, so the host derives it from the
+  authenticated principal and its own session, never from what the caller sends.
 - **A halt lasts as long as its session.** A caller that can obtain a new session starts a new
   run. A caller without a mandate still costs seals — each new session opens a run — so the
   host limits sessions per caller before the guard.

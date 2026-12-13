@@ -126,6 +126,15 @@ def _refusal(result: Any) -> dict:
     return result["_meta"][REFUSAL]
 
 
+async def _until(condition: Any, seconds: float = 5.0) -> None:
+    """Idle sessions are ended off the request's path: wait for what that produces."""
+    for _ in range(int(seconds * 200)):
+        if condition():
+            return
+        await asyncio.sleep(0.005)
+    raise AssertionError("timed out")
+
+
 def _steps(bundle: Any) -> list:
     return [a.envelope["step"]["type"] for a in bundle.artifacts]
 
@@ -299,7 +308,10 @@ def test_the_tool_runs_with_the_value_of_the_sealed_bytes() -> None:
 def test_a_control_set_that_would_not_guard_is_refused() -> None:
     """§8: only a Control Set v2 starts a run. Any other answer of the resolver is not "no mandate"."""
     async def story() -> None:
-        for answer in (AgentControlSet("x", "1", MANDATES["plumber"]),  # the bytes, without the policy content type
+        silent = json.loads(MANDATES["plumber"])
+        del silent["enforcement"]  # would only observe, without saying so
+        for answer in (AgentPolicy.control_set_from_document(json.dumps(silent).encode()),
+                       AgentControlSet("x", "1", MANDATES["plumber"]),  # the bytes, without the policy content type
                        AgentControlSet("legacy", "1", b'{"controls":[]}'), MANDATES["plumber"], b"", {}, 0, "deny"):
             errors: list = []
             host = Host(control_sets=lambda ctx, a=answer: a, on_error=lambda stage, e: errors.append(stage))
@@ -491,6 +503,7 @@ def test_sessions_end_by_request_by_idling_and_at_shutdown() -> None:
 
         now[0] = 601.0  # session b has been quiet for ten minutes; the next call of any session ends it
         await host.call("plumber", "read_ledger", session="c")
+        await _until(lambda: "b" in host.bundles)
         assert host.bundles["b"].artifacts[-1].envelope["step"]["runDisposition"] == "completed"
         await host.call("bakery", "read_ledger", session="b")  # and b starts a new run
         assert host.guard._sessions["b"].run.correlation_id != host.bundles["b"].correlation_id
@@ -498,6 +511,24 @@ def test_sessions_end_by_request_by_idling_and_at_shutdown() -> None:
         await host.guard.close()
         assert {host.bundles[s].artifacts[-1].envelope["step"]["runDisposition"] for s in ("b", "c")} == {"aborted"}
         assert host.guard._sessions == {}
+    asyncio.run(story())
+
+
+def test_no_call_waits_for_another_sessions_run_to_end() -> None:
+    async def story() -> None:
+        import threading
+        now, release = [0.0], threading.Event()
+        host = Host(idle_seconds=600, clock=lambda: now[0])
+        handed = host.guard._on_run_end
+        host.guard._on_run_end = lambda key, bundle: (release.wait(5), handed(key, bundle))  # a slow end of a run
+        for s in ("idle-1", "idle-2", "idle-3"):
+            await host.call("bakery", "read_ledger", session=s)
+        now[0] = 700.0
+        live = await asyncio.wait_for(host.call("plumber", "read_ledger", session="live"), 2)  # does not wait for them
+        assert _plain(live)["isError"] is False and host.bundles == {}
+        release.set()
+        await _until(lambda: {"idle-1", "idle-2", "idle-3"} <= set(host.bundles))
+        assert host.guard._ending == []
     asyncio.run(story())
 
 

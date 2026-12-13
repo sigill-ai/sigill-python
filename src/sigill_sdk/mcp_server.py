@@ -34,7 +34,7 @@ import anyio
 import anyio.to_thread
 
 from sigill_sdk._agent_guard import Enforcement, PolicyDenied, RunHalted, StartRefused
-from sigill_sdk._agent_policy import POLICY_CONTROL_SET_CONTENT_TYPE, _cedar_schema_v2_sha256, _is_v2
+from sigill_sdk._agent_policy import POLICY_CONTROL_SET_CONTENT_TYPE, _cedar_schema_v2_sha256, _parse
 from sigill_sdk._agent_run import AgentRun, ToolCall
 from sigill_sdk._agent_types import AgentControlSet, AgentDefinition, AgentTimestampPolicy
 from sigill_sdk._canonical import canonicalize
@@ -95,7 +95,7 @@ FALLBACK_CONTROL_SETS: Mapping[str, AgentControlSet] = {
     "deny": _policy(_no_mandate([]), _ENFORCE, "sigill-no-mandate"),
     "deny_consequential": _policy(_no_mandate([{"kind": "when", "body": {
         ".": {"left": {"Var": "context"}, "attr": "consequential"}}}]), _ENFORCE, "sigill-no-mandate-consequential"),
-    "observe": _policy({}, None, "sigill-no-mandate-observe"),
+    "observe": _policy({}, {"mode": "observe"}, "sigill-no-mandate-observe"),
 }
 """The control set a run starts with when the resolver has none (§8): fixed documents, the same bytes in every SDK.
 ``deny`` refuses every tool call with rule ``no-mandate``, ``deny_consequential`` only consequential ones, ``observe``
@@ -126,6 +126,15 @@ class CachedResolver:
             self._entries.pop(key, None)
             self._entries[key] = (now, value)
         return value
+
+
+def _says_what_the_guard_does(control_set: Any) -> bool:
+    """§8: a Control Set v2 that states its enforcement. Without the member the guard only observes — the host
+    says so (``"mode": "observe"``) or it is an omission, and an omission does not start a run."""
+    if not isinstance(control_set, AgentControlSet) or control_set.content_type != POLICY_CONTROL_SET_CONTENT_TYPE:
+        return False
+    doc = _parse(control_set.content)
+    return doc is not None and doc.get("schemaVersion") == "2" and isinstance(doc.get("enforcement"), dict)
 
 
 def _resolver(control_sets: Any) -> Callable[[RunContext], Any]:
@@ -267,6 +276,7 @@ class SigillMiddleware:
                                "disclose_policy": disclose_policy, "retain_payloads": retain_payloads}
         self._sessions: dict[str, _Session] = {}
         self._ending: list = []  # sessions taken out of the table whose run is not ended yet
+        self._sweeper: Optional[threading.Thread] = None  # ends the runs of idle sessions, off every request's path
         self._closed = False
         self._lock = threading.Lock()
 
@@ -318,10 +328,12 @@ class SigillMiddleware:
         except Exception as e:  # noqa: BLE001 — who is calling, or what is called, is not known: fail closed (§5 step 1)
             return self._failed("context", e)
 
-        await self._sweep()
+        self._sweep()
         session = self._enter(run_ctx)
+        if session is None:
+            return _refuse("unavailable")  # the guard is shut down
         if not isinstance(session, _Session):
-            return session
+            return self._failed("context", session)
         try:
             return await self._call(ctx, call_next, session, run_ctx, name, arguments, cls, definition)
         finally:
@@ -338,12 +350,10 @@ class SigillMiddleware:
                     control_set = await _maybe(_resolver(self._control_sets)(run_ctx))  # once per run (§8)
                     if control_set is None:
                         control_set = FALLBACK_CONTROL_SETS[self._on_missing]
-                    elif not (isinstance(control_set, AgentControlSet)
-                              and control_set.content_type == POLICY_CONTROL_SET_CONTENT_TYPE
-                              and _is_v2(control_set.content)):
+                    elif not _says_what_the_guard_does(control_set):
                         # Any other document starts a run that nothing guards.
-                        raise TypeError("control_sets must return a Control Set v2 "
-                                        "(AgentPolicy.control_set_from_document) or None")
+                        raise TypeError("control_sets must return a Control Set v2 with its `enforcement` member "
+                                        "(AgentPolicy.control_set_from_document), or None")
                 except Exception as e:  # noqa: BLE001 — the mandate is not known: no run, and the tool does not run
                     return self._failed("control_set", e)
             decided = await _in_thread(
@@ -393,16 +403,16 @@ class SigillMiddleware:
     # ── per session ─────────────────────────────────────────────────────────
 
     def _enter(self, ctx: RunContext) -> Any:
-        """The session's state, or the refusal: the guard is shut down, or the session belongs to someone else."""
+        """The session's state; None when the guard is shut down; the error when the session is someone else's."""
         owner = (ctx.tenant, ctx.client, ctx.agent.agent_id, ctx.user)
         with self._lock:
             if self._closed:
-                return _refuse("unavailable")
+                return None
             state = self._sessions.get(ctx.session)
             if state is None:
                 state = self._sessions[ctx.session] = _Session(owner, self._clock())
             elif state.owner != owner:  # a run is under one mandate: never another tenant's, client's or user's calls
-                return self._failed("context", ValueError("the session was opened for another tenant, client, agent or user"))
+                return ValueError("the session was opened for another tenant, client, agent or user")
             state.last = self._clock()
             state.active += 1
             return state
@@ -414,27 +424,38 @@ class SigillMiddleware:
         self._ending.append(item)
         return item
 
-    async def _sweep(self) -> None:
-        # shortcut: idle runs are closed inside whichever request notices them, one after another; move this to a
-        # timer of the host's when closing them delays callers.
+    def _sweep(self) -> None:
+        """Takes idle sessions out of the table. Their runs are ended on a thread of the guard's own: no request
+        waits for another session's ``run_end``, and none can cancel it."""
         now = self._clock()
         with self._lock:
             for key in [k for k, s in self._sessions.items() if not s.active and now - s.last >= self._idle]:
                 self._retire(key, self._sessions.pop(key), "completed")
-            ending = list(self._ending)  # with those a cancelled request left behind
-        for item in ending:
-            await self._end(item)
+            if self._ending and self._sweeper is None:
+                self._sweeper = threading.Thread(target=self._drain, name="sigill-mcp-idle", daemon=True)
+                self._sweeper.start()
 
-    async def _end(self, item: tuple) -> Any:
-        key, state, disposition = item
-        # Not under the session's loop lock: a call that still waits for its mandate holds it, and ending — a
-        # shutdown above all — does not wait for a host's resolver. The recorder's own lock is enough.
-        with anyio.CancelScope(shield=True):
-            bundle = await _in_thread(lambda: self._finish(key, state, disposition))
+    def _drain(self) -> None:
+        while True:
+            with self._lock:
+                if not self._ending:
+                    self._sweeper = None
+                    return
+                item = self._ending[0]
+            self._finish_item(item)
+
+    def _finish_item(self, item: tuple) -> Any:
+        bundle = self._finish(*item)
         with self._lock:
             if item in self._ending:
                 self._ending.remove(item)
         return bundle
+
+    async def _end(self, item: tuple) -> Any:
+        # Not under the session's loop lock: a call that still waits for its mandate holds it, and ending — a
+        # shutdown above all — does not wait for a host's resolver. The recorder's own lock is enough.
+        with anyio.CancelScope(shield=True):
+            return await _in_thread(lambda: self._finish_item(item))
 
     def _finish(self, key: str, state: _Session, disposition: str) -> Any:
         with state.working:

@@ -39,7 +39,7 @@ FALLBACKS = {
     "deny": control_set("sigill-no-mandate", no_mandate([]), ENFORCE),
     "deny_consequential": control_set("sigill-no-mandate-consequential", no_mandate([
         {"kind": "when", "body": {".": {"left": {"Var": "context"}, "attr": "consequential"}}}]), ENFORCE),
-    "observe": control_set("sigill-no-mandate-observe", {}, None),
+    "observe": control_set("sigill-no-mandate-observe", {}, {"mode": "observe"}),
 }
 
 
