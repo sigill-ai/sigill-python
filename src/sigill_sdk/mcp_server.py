@@ -148,6 +148,7 @@ _MAX_SAFE_INTEGER = 2**53 - 1
 def _bytes(value: Any) -> bytes:
     """The JCS bytes of a value (§4). A number that is an integer beyond ±(2^53 − 1), however it was written, or
     that is not finite, has none: the rule of Control Set v2 §2, so that every SDK seals the same bytes or none."""
+    data = canonicalize(value)  # first: it refuses what is not a finite tree of JSON values, a container in itself included
     stack = [value]
     while stack:
         x = stack.pop()
@@ -168,7 +169,7 @@ def _bytes(value: Any) -> bytes:
         if not ok:
             raise ValueError("a value without canonical bytes: a number beyond ±(2^53 − 1) or not finite, "
                              "or something that is not JSON")
-    return canonicalize(value)
+    return data
 
 
 def _jsonable(value: Any) -> Any:

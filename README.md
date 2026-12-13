@@ -1022,8 +1022,9 @@ def send_invoice(client: str, invoice: int, amount: str) -> str:   # no Sigill c
   refused (`unavailable`) and the tool does not run; a result that cannot be sealed is not
   returned. `on_error` tells you why; the caller is told nothing more.
 - **What the tool runs with is what was sealed.** The tool gets the canonical form of the
-  arguments (`1.0` arrives as `1`); arguments with an integer no double holds exactly are
-  refused.
+  arguments (`1.0` arrives as `1`). Arguments and results with an integer beyond ±(2^53 − 1),
+  however it is written (`9007199254740992`, `1e300`), or a number that is not finite, are
+  refused: every SDK seals the same bytes for a value, or none.
 - **A tool that fails.** `MCPServer` answers for a tool that raised with an error result of its
   own, which is sealed like any result. A protocol error (`MCPError`) is the tool's answer too:
   its code and message are sealed and it is passed on. Any other exception that reaches the
