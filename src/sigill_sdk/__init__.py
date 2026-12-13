@@ -134,6 +134,7 @@ from sigill_sdk._agent_run import (
     ToolCall,
     seal_control_evaluation,
 )
+from sigill_sdk._local_verify import TrustStore, local_verifier
 from sigill_sdk._agent_verify import (
     AgentControlVerdict,
     AgentEvaluationVerdict,
@@ -274,6 +275,8 @@ __all__ = [
     "ToolCall",
     "bundle_fingerprint",
     "remote_verifier",
+    "local_verifier",
+    "TrustStore",
     "seal_control_evaluation",
     "signature_sha256",
     "signer_of",
