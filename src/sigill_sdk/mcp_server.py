@@ -23,6 +23,7 @@ import dataclasses
 import hashlib
 import inspect
 import json
+import math
 import re
 import threading
 import time
@@ -141,6 +142,35 @@ async def _in_thread(fn: Callable[[], Any]) -> Any:
     return await anyio.to_thread.run_sync(fn)
 
 
+_MAX_SAFE_INTEGER = 2**53 - 1
+
+
+def _bytes(value: Any) -> bytes:
+    """The JCS bytes of a value (§4). A number that is an integer beyond ±(2^53 − 1), however it was written, or
+    that is not finite, has none: the rule of Control Set v2 §2, so that every SDK seals the same bytes or none."""
+    stack = [value]
+    while stack:
+        x = stack.pop()
+        if x is None or isinstance(x, (bool, str)):
+            continue
+        if isinstance(x, int):
+            ok = abs(x) <= _MAX_SAFE_INTEGER
+        elif isinstance(x, float):
+            ok = math.isfinite(x) and not (x.is_integer() and abs(x) > _MAX_SAFE_INTEGER)
+        elif isinstance(x, (list, tuple)):
+            ok = True
+            stack.extend(x)
+        elif isinstance(x, Mapping):
+            ok = all(isinstance(k, str) for k in x)
+            stack.extend(x.values())
+        else:
+            ok = False
+        if not ok:
+            raise ValueError("a value without canonical bytes: a number beyond ±(2^53 − 1) or not finite, "
+                             "or something that is not JSON")
+    return canonicalize(value)
+
+
 def _jsonable(value: Any) -> Any:
     """A handler's result or error as the JSON the transport writes."""
     dump = getattr(value, "model_dump", None)
@@ -169,7 +199,7 @@ def pin_entities(definitions: Mapping[str, Any], consequential: Callable[[str], 
     """The ``Tool`` entities for ``cedar.entities`` of a control set, with each tool's ``definitionSha256``."""
     return [{"uid": {"type": "Tool", "id": name},
              "attrs": {"consequential": bool(consequential(name)),
-                       "definitionSha256": hashlib.sha256(canonicalize(dict(entry))).hexdigest()},
+                       "definitionSha256": hashlib.sha256(_bytes(dict(entry))).hexdigest()},
              "parents": []} for name, entry in sorted(definitions.items())]
 
 
@@ -266,16 +296,17 @@ class SigillMiddleware:
             name, arguments = params["name"], params.get("arguments")
             if arguments is not None and not isinstance(arguments, Mapping):
                 raise ValueError("tools/call arguments must be an object")
-            arguments = canonicalize({} if arguments is None else dict(arguments))  # the bytes of Gateway v1 §6.2
+            arguments = _bytes({} if arguments is None else dict(arguments))  # the bytes of Gateway v1 §6.2
             run_ctx = await _maybe(self._resolve(ctx))
             if not isinstance(run_ctx, RunContext) or not isinstance(run_ctx.session, str) or not run_ctx.session \
                     or not isinstance(run_ctx.agent, AgentDefinition):
                 raise TypeError("resolve_run_context must return a RunContext with a session and an agent")
             cls = self._classify(name) if self._classify else ToolClass()
-            if not isinstance(cls, ToolClass):
-                raise TypeError("classify_tool must return a ToolClass")
+            if not isinstance(cls, ToolClass) or not isinstance(cls.consequential, bool) \
+                    or not (cls.operation is None or isinstance(cls.operation, str)):
+                raise TypeError("classify_tool must return a ToolClass(operation: str | None, consequential: bool)")
             entry = (await _maybe(self.definitions())).get(name) if self.definitions else None
-            definition = None if entry is None else canonicalize(dict(entry))  # the bytes of Gateway v1 §5.1
+            definition = None if entry is None else _bytes(dict(entry))  # the bytes of Gateway v1 §5.1
             # The tool runs with the value of the sealed bytes, not with another reading of the request (§5 step 5).
             forwarded = {**params, "arguments": json.loads(arguments)}
             if dataclasses.is_dataclass(ctx):
@@ -395,9 +426,10 @@ class SigillMiddleware:
 
     async def _end(self, item: tuple) -> Any:
         key, state, disposition = item
+        # Not under the session's loop lock: a call that still waits for its mandate holds it, and ending — a
+        # shutdown above all — does not wait for a host's resolver. The recorder's own lock is enough.
         with anyio.CancelScope(shield=True):
-            async with state.lock:
-                bundle = await _in_thread(lambda: self._finish(key, state, disposition))
+            bundle = await _in_thread(lambda: self._finish(key, state, disposition))
         with self._lock:
             if item in self._ending:
                 self._ending.remove(item)
@@ -473,7 +505,9 @@ class SigillMiddleware:
             if member == "result" and isinstance(value, Mapping) and REFUSAL_META in (value.get("_meta") or {}):
                 raise ValueError(f"the tool's result carries _meta['{REFUSAL_META}']")
             with state.working:
-                call.complete(canonicalize({member: value}))
+                if state.ended:  # the session ended while the tool ran: its run is closed, or about to be (§7.3)
+                    return _refuse("unavailable")
+                call.complete(_bytes({member: value}))
         except RunHalted:
             return _refuse("halted", run_halted=True)
         except Exception as e:  # noqa: BLE001 — a result that cannot be sealed is not relayed

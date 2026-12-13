@@ -261,6 +261,9 @@ def test_every_tools_call_is_decided_or_refused_and_nothing_else_is_touched() ->
                                 passes) is None
         # No usable name or arguments: refused, nothing sealed, the handler never called (§5).
         for params in (None, {}, {"name": 7}, {"name": ""}, {"name": "x" * 129}, {"name": "send invoice\nfor Kari"},
+                       {"name": "read_ledger\n"}, {"name": "read_ledger", "arguments": {"n": 1000000000000000128}},
+                       {"name": "read_ledger", "arguments": {"n": float(1000000000000000128)}},
+                       {"name": "read_ledger", "arguments": {"n": [1e300]}},
                        {"name": "read_ledger", "arguments": [1, 2]}, {"name": "read_ledger", "arguments": "x"},
                        {"name": "read_ledger", "arguments": {"n": 2**53 + 1}}, {"name": "read_ledger", "arguments": {"n": float("nan")}}):
             ctx = SimpleNamespace(method="tools/call", request_id=2, params=params, client="bakery", session_key="s")
@@ -323,6 +326,9 @@ def test_a_session_belongs_to_the_context_that_opened_it() -> None:
 def test_hooks_that_answer_wrongly_refuse_before_anything_is_sealed() -> None:
     async def story() -> None:
         for options in ({"classify_tool": lambda name: None}, {"classify_tool": lambda name: {"consequential": False}},
+                        {"classify_tool": lambda name: ToolClass(consequential=None)},
+                        {"classify_tool": lambda name: ToolClass(consequential="no")},
+                        {"classify_tool": lambda name: ToolClass(operation=17)},
                         {"definitions": lambda: {"read_ledger": {"inputSchema": {"max": 2**53 + 1}}}},
                         {"definitions": lambda: None}):
             host = Host(**options)
@@ -333,15 +339,37 @@ def test_hooks_that_answer_wrongly_refuse_before_anything_is_sealed() -> None:
 
 def test_racing_first_calls_ask_for_the_mandate_once() -> None:
     async def story() -> None:
-        asked = []
+        asked, release = [], anyio.Event()
 
-        async def slow(ctx: RunContext) -> Any:
+        async def held(ctx: RunContext) -> Any:
             asked.append(ctx.client)
-            await anyio.sleep(0.01)
+            await release.wait()
             return AgentPolicy.control_set_from_document(MANDATES[ctx.client])
-        host = Host(control_sets=slow)
-        results = await asyncio.gather(*(host.call("bakery", "read_ledger", {"n": i}) for i in range(4)))
-        assert all(_plain(r)["isError"] is False for r in results) and asked == ["bakery"]
+        host = Host(control_sets=held)
+        calls = [asyncio.ensure_future(host.call("bakery", "read_ledger", {"n": i})) for i in range(4)]
+        for _ in range(20):  # all four are in, the first one inside the resolver, before it is let go
+            await asyncio.sleep(0)
+        assert asked == ["bakery"] and host.guard._sessions["s-bakery"].active == 4
+        release.set()
+        assert all(_plain(r)["isError"] is False for r in await asyncio.gather(*calls)) and asked == ["bakery"]
+    asyncio.run(story())
+
+
+def test_shutdown_does_not_wait_for_a_mandate_that_never_comes() -> None:
+    async def story() -> None:
+        release, waiting = anyio.Event(), anyio.Event()
+
+        async def held(ctx: RunContext) -> Any:
+            waiting.set()
+            await release.wait()
+            return AgentPolicy.control_set_from_document(MANDATES[ctx.client])
+        host = Host(control_sets=held)
+        call = asyncio.ensure_future(host.call("bakery", "read_ledger"))
+        await waiting.wait()
+        await asyncio.wait_for(host.guard.close(), 2)  # returns while the resolver is still out
+        release.set()
+        assert _refusal(await call)["reason"] == "unavailable"
+        assert host.ran == [] and host.sealer.requests == []
     asyncio.run(story())
 
 

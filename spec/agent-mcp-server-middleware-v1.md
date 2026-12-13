@@ -80,9 +80,11 @@ one mandate.
 - **Definition**: the JCS form of the tool's `tools/list` entry (Gateway v1 §5.1). Its SHA-256
   is what a control set pins as `definitionSha256`.
 
-A value with a number that has no exact canonical form — an integer that no IEEE 754 double
-holds exactly, or a number that is not finite — has no bytes. Arguments without bytes refuse the
-call (§5); a result without bytes is not returned (§5 step 6).
+A value has no bytes when it holds a number that is an integer beyond ±(2^53 − 1), however it
+is written, or a number that is not finite (the I-JSON rule of Control Set v2 §2): every SDK
+seals the same bytes for a value, or none. Arguments without bytes refuse the call (§5); a
+result without bytes is not returned (§5 step 6); a definition without bytes is a definition
+that could not be looked up (§5 step 1).
 
 Only the tool's name and its arguments are sealed and decided. Other members of the request
 (`_meta`, and whatever a protocol version adds) reach the handler as they are.
@@ -194,7 +196,8 @@ bundle is handed to the host (`onRunEnd`), which is where the host stores it wit
 records. A session whose run has ended starts a new run at its next call; the two runs are not
 linked in v1.
 
-Ending does not wait for calls in flight. A call of an ended session that was not decided yet is
+Ending does not wait for calls in flight, nor for a control set that is still being looked up.
+A call of an ended session that was not decided yet is
 refused (`unavailable`), and nothing starts on the ended session; a call whose tool was running
 gets no result sealed and none returned (`unavailable`), and its `tool_call` stays without a
 `tool_result` in the ended run. A host ends a session when it is quiet. After shutdown every
