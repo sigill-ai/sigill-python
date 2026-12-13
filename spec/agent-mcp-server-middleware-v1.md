@@ -25,7 +25,8 @@ reaches the handler, and the result is sealed after it. The tools contain no Sig
   in Python a server middleware of `mcp` 2.x (`(ctx, call_next) -> result`, registered on
   `MCPServer` or the low-level `Server`), in .NET a call-tool request filter of
   `ModelContextProtocol` 2.x. It handles `tools/call` requests and passes every other message
-  on untouched.
+  on untouched. It MUST be the last of the server's middleware or filters, the one next to the
+  handler: nothing may change a call between its decision and its tool.
 - One **run** per agent session (§7). A run is an ordinary Execution Evidence run under the
   control set that applies to that session (§8); every decision is the SDK guard's. The
   middleware adds no rule, no reason and no switch of its own.
@@ -39,9 +40,15 @@ reaches the handler, and the result is sealed after it. The tools contain no Sig
 | Hook | Given | Returns | Without it |
 |---|---|---|---|
 | `resolveRunContext` | the inbound request as the library hands it over | the **run context** (below) | required |
-| `controlSets` | the run context | the control set that applies, or none (§8) | required |
+| `controlSets` | the run context | the Control Set v2 that applies, or none (§8) | required |
 | `classifyTool` | the tool's name | `operation` (optional) and `consequential` | every tool is consequential |
-| `definitions` | — | each tool's definition by name (§5) | no definition is sealed |
+| `definitions` | — | what the server lists for each tool now, by name (§4) | no definition is sealed |
+| `onRunEnd` | a session key and its finished run | — | finished runs are not handed over |
+| `onError` | where a call failed, and the failure | — | failures are not reported |
+
+`definitions` is a hook where the library does not tell the middleware which tool a call
+matched (Python; the SDK supplies one that reads the server's own list). Where it does (.NET),
+the matched tool's entry is used and there is no hook.
 
 The **run context**:
 
@@ -56,44 +63,76 @@ The **run context**:
 `tenant`, `client` and `user` never leave the process, in any form. A host that wants a run to
 be findable by a business key uses its own records (it receives each finished run, §7.3).
 
+A session belongs to the `tenant`, `client`, agent id and `user` of the call that opened it. A
+call under the same `session` with another of these is refused (`unavailable`): a run is under
+one mandate.
+
 ## 4. Bytes
 
 - **Arguments**: the JCS form of the request's `arguments` member, or of `{}` when it is absent
   or `null` (Gateway v1 §6.2).
 - **Result**: the JCS form of `{"result": R}`, where `R` is the tool result the handler
-  returned, as the JSON object the library writes for it; for a handler that fails with a
-  protocol error, of `{"error": E}` with the error object (Gateway v1 §6.3). The middleware
-  seals what the handler produced, before any later middleware or the transport changes it.
-- **Definition**: the JCS form of the tool's `tools/list` entry as `definitions` returns it
-  (Gateway v1 §5.1). Its SHA-256 is what a control set pins as `definitionSha256`.
+  returned, as the JSON object the library writes for it. The middleware seals what the handler
+  produced, before the transport changes it.
+- **Protocol error**: the JCS form of `{"error": {"code": C, "message": M}}` with the code and
+  message of the error as the handler raised it. What the library adds or changes when it writes
+  the error — `data`, a code translated for the protocol version in use — is not sealed.
+- **Definition**: the JCS form of the tool's `tools/list` entry (Gateway v1 §5.1). Its SHA-256
+  is what a control set pins as `definitionSha256`.
+
+A value with a number that has no exact canonical form — an integer that no IEEE 754 double
+holds exactly, or a number that is not finite — has no bytes. Arguments without bytes refuse the
+call (§5); a result without bytes is not returned (§5 step 6).
+
+Only the tool's name and its arguments are sealed and decided. Other members of the request
+(`_meta`, and whatever a protocol version adds) reach the handler as they are.
 
 ## 5. A `tools/call`
 
-A request whose `name` is not a string is passed on: the server rejects it itself, and nothing
-is sealed. Otherwise:
+A `tools/call` sent as a notification is dropped: nothing is sealed and no handler runs. A
+request is refused with `unavailable`, with nothing sealed, when
+
+- its `name` is not a string of 1–128 characters `A–Z a–z 0–9 _ . -` (the tool names of
+  Gateway v1 §4.3),
+- its `arguments` is neither an object nor absent or `null`, or has no bytes (§4), or
+- the tool the server matched for the call is not the tool the request names.
+
+Otherwise:
 
 1. **Who.** The run context is resolved, the tool classified, and its definition looked up.
-   When any of that fails — the hook raises, or returns no usable run context — the call is
-   refused with `unavailable` and nothing is sealed: a call the host cannot attribute does not
-   run.
+   When any of that fails — a hook raises, or answers with something that is not a usable run
+   context, classification or definition — the call is refused with `unavailable` and nothing
+   is sealed: a call the host cannot attribute does not run.
 2. **Run.** The session's run is found, or started (§7.1).
 3. **Decide.** The guard seals the `tool_call` — the tool's name, `operation` and
    `consequential` from the classification, the argument bytes as `tool-arguments`, and, in a
    `schemaVersion "4"` run with a definition at hand, the definition bytes as `tool-definition`
    — and decides it (Control Set v2 §7.2).
 4. **Refused.** The handler is not called. The answer is the refusal of §6.
-5. **Allowed.** The handler is called with the request unchanged.
-6. **Result.** The result bytes are sealed as the call's `tool_result`, and the handler's result
-   is returned unchanged. A handler that fails with a protocol error has that error sealed as
-   its result, and the error is passed on. A handler that fails in any other way seals no
-   result, and the failure is passed on: the sealed `tool_call` stays without a `tool_result`.
+5. **Allowed.** The run's state is checked once more: a run that was halted, stopped or ended
+   while the call waited refuses it (`halted`, `unavailable`). Then the handler is called with
+   the request's `arguments` replaced by the value of the argument bytes: what the tool runs
+   with is what was sealed.
+6. **Result.**
+   - The handler returns a result: its bytes are sealed as the call's `tool_result`, and the
+     result is returned unchanged.
+   - The handler fails with the library's protocol error: the tool has answered. The error's
+     bytes (§4) are sealed as the call's `tool_result`, and the error is passed on.
+   - The handler fails in any other way: there is no answer to seal, so none is given. The call
+     is answered `unavailable`, the failure goes to the host (`onError`), and the sealed
+     `tool_call` stays without a `tool_result`. Where the library turns a failing tool into an
+     error result before the middleware sees it (Python's `MCPServer` does), that result is a
+     result like any other.
+   - A result that cannot be sealed is not returned (`unavailable`): the seal failed, the
+     result has no bytes (§4), or it carries the guard's own `_meta` key (§6).
 
-Steps 2–3 and step 6 run under the session's lock; the chain's order is the order in which the
-SDK sealed the events. Several calls of one session MAY be in progress at once.
+Steps 2–4 run one call at a time per session, and so does the sealing of step 6; the chain's
+order is the order in which the SDK sealed the events. Several calls of one session MAY be in
+progress at once.
 
 A tool that is not known to the server is decided like any other: with `unknownTools: "deny"`
-it is refused, otherwise the server's own "unknown tool" answer is sealed as its result. The
-middleware never passes a `tools/call` on undecided.
+it is refused, otherwise the server's own "unknown tool" error is its answer. The middleware
+never passes a `tools/call` on undecided.
 
 ## 6. Refusals
 
@@ -104,10 +143,16 @@ same reasons, the same sentences — with one word changed: the text begins
 tool result (for example `resultType`), the library's own result type supplies it; that member
 is not part of the refusal.
 
+The `_meta` key `ai.sigill/refusal` is the guard's. A tool does not speak as the guard: a
+handler's result that carries the key is withheld (§5 step 6).
+
 | Additional case | `reason` |
 |---|---|
+| The request has no usable name or arguments (§5) | `unavailable`, `runHalted: false` |
 | The run context, the classification, the definitions or the control set could not be obtained (§5 step 1, §8) | `unavailable`, `runHalted: false` |
+| The session belongs to another context (§3), has ended (§7.3), or the middleware is shut down | `unavailable`, `runHalted: false` |
 | The run could not be started (§7.1) | `unavailable`, `runHalted: false` |
+| The handler failed without answering, or its result could not be sealed (§5 step 6) | `unavailable`, `runHalted: false` |
 
 ## 7. The run
 
@@ -143,9 +188,17 @@ Both last until the session ends (§7.3); the session's next call then starts a 
 | The run was halted, or its chain was stopped | none: the halt's `run_end` is already sealed, or nothing can be |
 
 Idle sessions are ended when a later call, of any session, arrives; an implementation MAY also
-end them on a timer. The finished run's bundle is handed to the host (`onRunEnd`), which is
-where the host stores it with its own records. A session whose run has ended starts a new run at
-its next call; the two runs are not linked in v1.
+end them on a timer. A session with a call in flight is not idle. A session that was taken out
+to be ended is ended, also when the request that noticed it is cancelled. The finished run's
+bundle is handed to the host (`onRunEnd`), which is where the host stores it with its own
+records. A session whose run has ended starts a new run at its next call; the two runs are not
+linked in v1.
+
+Ending does not wait for calls in flight. A call of an ended session that was not decided yet is
+refused (`unavailable`), and nothing starts on the ended session; a call whose tool was running
+gets no result sealed and none returned (`unavailable`), and its `tool_call` stays without a
+`tool_result` in the ended run. A host ends a session when it is quiet. After shutdown every
+call is refused (`unavailable`).
 
 ### 7.4 One process
 
@@ -156,13 +209,16 @@ that a session produces one run per instance it reaches. A run holds at most 2,0
 
 ## 8. The control set
 
-The run's control set is what `controlSets` returns for the run context, asked once per run. It
-is bound at `run_start` like any control set, so the run states which mandate applied; a
-mandate that changes later applies to the session's next run.
+The run's control set is what `controlSets` returns for the run context, asked once per run —
+also when several first calls of a session arrive together. It MUST be a Control Set v2 document
+with the policy content type: a run under anything else would be recorded but not guarded. It is
+bound at `run_start` like any control set, so the run states which mandate applied; a mandate
+that changes later applies to the session's next run.
 
 **Caching.** Both SDKs ship a caching resolver: one answer per (`tenant`, `client`, agent id,
 `user`) for a time to live (default 300 seconds), "none" included, with a bound on the number of
-entries.
+entries. A resolver whose answer depends on anything else of the run context (the agent's
+version, `authority`, `activity`) is not to be cached this way.
 
 **None.** When the host has no control set for the run context, the run starts with one of
 three fixed **fallback control sets**, chosen by the middleware's `onMissing` setting:
@@ -177,8 +233,9 @@ They are Control Set v2 documents with fixed bytes, the same in every SDK
 ([vectors](./test-vectors/18-mcp-server-middleware/README.md)). A session without a mandate is
 therefore recorded like any other, and its evidence names the fallback.
 
-**Failure.** When `controlSets` fails, no run starts and the call is refused with
-`unavailable` (§6): an unknown mandate is not "no mandate".
+**Failure.** When `controlSets` fails, or answers with anything but a Control Set v2 or "none",
+no run starts and the call is refused with `unavailable` (§6): an unknown mandate is not "no
+mandate".
 
 **Approval.** Whether the control set a host supplies was approved is the host's statement. An
 approval recorded with Sigill counts as for any run: the run's control set is matched by digest,
@@ -188,13 +245,17 @@ check this when a run starts.
 ## 9. What leaves the process
 
 What the SDK sends for any run: SHA-256 digests, opaque object URIs, content types, the
-envelope's metadata (the agent's id and version, `activity`, tool names, `operation`,
-`consequential`, use ids, times, decisions and rule ids). Not sent, in any form: arguments,
+envelope's metadata (the agent's id and version, `activity`, the control set's `id` and
+`version`, tool names, `operation`, `consequential`, use ids, times, decisions and rule ids).
+Not sent, in any form: arguments,
 results, definitions, the `authority` bytes, the control set's bytes (unless policy disclosure is
 switched on), `session`, `tenant`, `client`, `user`, and anything of the request's headers.
 
-A tool's name is metadata and is sent as is. A host whose tool names carry business data
-MUST NOT use this middleware unchanged.
+A tool's name is metadata and is sent as is, for a tool the server does not know too: it is the
+caller's text, limited to the characters of §5. A host whose tool names carry business data
+MUST NOT use this middleware unchanged. The control set's `id` and `version`, the agent's id and
+`activity` are the host's choice and are sent: they name a kind of mandate or agent, never a
+client or a person.
 
 ## 10. Out of scope for v1
 
@@ -216,8 +277,19 @@ MUST NOT use this middleware unchanged.
 - **Definitions.** Without the `definitions` hook nothing pins what a model is told about a
   tool; a control set that pins a definition then refuses the tool (`tool_changed`), which is
   the safe reading of "cannot tell".
+- **Nothing between the guard and the tool.** A middleware or filter placed after the guard
+  can change a call after it was decided. In .NET the guard decides the tool the library
+  matched and refuses a request that names another; in Python the order of the middleware is
+  the host's to get right.
+- **The tools are the host's code.** A tool that changes its result object after returning it,
+  or a `tools/list` that is rewritten outside the server's own list, is outside what the guard
+  can state.
+- **A halt lasts as long as its session.** A caller that can obtain a new session starts a new
+  run. A caller without a mandate still costs seals — each new session opens a run — so the
+  host limits sessions per caller before the guard.
 - **Refusal text** never contains arguments, results, definitions or identifiers of the run
-  context.
+  context. What the host's error hook receives can quote the call (a number that has no bytes):
+  it stays in the host's own logs.
 - **Why a call was `unavailable`** is for the host, not the caller: the SDKs hand the failure to
   an error hook of the host's, and the refusal says nothing more than `unavailable`.
 
@@ -237,5 +309,11 @@ library.
 - **A fallback control set instead of "no run".** A refusal is evidence only inside a run.
 - **Idle ends a run as `completed`.** Most remote sessions end by going quiet; `aborted` is kept
   for a shutdown that cut sessions short.
+- **The tool runs with the sealed value**, as behind the gateway: an auditor who is shown the
+  arguments a tool logged can recompute the sealed digest from them.
+- **Ending does not wait for calls in flight.** A wait has no bound when a tool hangs, and a
+  shutdown must end.
+- **A handler's unexplained failure is answered by the guard**, not passed on: what the library
+  would write for it is not something the middleware saw or sealed.
 - **Open:** approvals from the host's own interface; run rotation for long sessions; a way to
   tell an auditor which of a session's runs came first.
