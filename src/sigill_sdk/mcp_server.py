@@ -440,16 +440,21 @@ class SigillMiddleware:
                 self._sweeper = sweeper
 
     def _drain(self) -> None:
+        me = threading.current_thread()
         try:
             while True:
                 with self._lock:
                     if not self._ending:
+                        # In the same grip of the lock as seeing the list empty: a session retired after this
+                        # finds no sweeper and starts one, never a sweeper that is about to leave.
+                        self._sweeper = None
                         return
                     item = self._ending[0]
                 self._finish_item(item)
         finally:  # however it ends — a host hook can raise anything — the next sweep starts a new one
             with self._lock:
-                self._sweeper = None
+                if self._sweeper is me:
+                    self._sweeper = None
 
     def _finish_item(self, item: tuple) -> Any:
         bundle = self._finish(*item)

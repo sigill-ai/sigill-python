@@ -531,6 +531,20 @@ def test_no_call_waits_for_another_sessions_run_to_end() -> None:
     asyncio.run(story())
 
 
+def test_every_idle_session_is_ended_without_another_call_coming() -> None:
+    """A session retired while the sweeper is finishing its list is not left behind."""
+    async def story() -> None:
+        now = [0.0]
+        host = Host(idle_seconds=600, clock=lambda: now[0])
+        for i in range(40):  # each call retires the session before it, often just as the sweeper runs out of work
+            await host.call("bakery", "read_ledger", session=f"s{i}")
+            now[0] += 700.0
+        host.guard._sweep()  # the last one; nothing calls after this
+        await _until(lambda: host.guard._ending == [] and len(host.bundles) == 40)
+        assert host.guard._sweeper is None or not host.guard._ending
+    asyncio.run(story())
+
+
 def test_shutdown_waits_until_the_host_has_the_bundles_the_sweeper_was_handing_over() -> None:
     async def story() -> None:
         import threading
