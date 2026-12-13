@@ -512,7 +512,82 @@ What to know:
   verifies as open or invalid, never as finalized.
 - **Bring your own verifier.** `verify_agent_run(bundle, verifier)` accepts any
   callable `(signature, digests) -> BlindObjectsVerdict`; `remote_verifier(client)`
-  is the blind endpoint used above.
+  is the blind endpoint used above, and `local_verifier(trust)` checks the same
+  on your own machine (next section).
+
+### Verifying a run without Sigill
+
+`client.verify_agent_run` asks Sigill's blind endpoint to check each signature.
+`local_verifier` does that check in your own process instead: no network, no
+account, and no trust in anything but the certificates you list
+([spec](spec/agent-local-verification-v1.md)). Install the extra:
+
+```bash
+pip install "sigill-sdk[verify]"
+```
+
+```python
+from sigill_sdk import AgentRunBundle, TrustStore, local_verifier, verify_agent_run
+
+trust = TrustStore.from_pem(
+    signer=open("our-ca.pem", "rb").read(),            # who may have issued the signer's certificate
+    tsa=open("tsa-roots.pem", "rb").read(),            # timestamp authorities you trust
+    qualified_tsa=open("eu-qtsa.pem", "rb").read(),    # those you took from the EU trusted lists
+)
+bundle = AgentRunBundle.parse(open("run.json").read())
+result = verify_agent_run(bundle, local_verifier(trust))
+```
+
+The result is the same `AgentRunVerificationResult`, with the same checks. Per
+signature the local verifier checks the JWS signature against the signing
+certificate, the signed digests, the certificate's chain to your anchors, and
+the RFC 3161 timestamp (its signature, that it stamps this signature, and its
+TSA's chain to your anchors).
+
+From a shell, for someone who holds a bundle and a document:
+
+```bash
+sigill-verify-run run.json --trust our-ca.pem --tsa-trust tsa-roots.pem --payload voucher-4471.json
+```
+
+`--payload FILE` checks the file against every object the run signed with that
+digest; a file that matches nothing is a finding, so one changed character
+fails. Exit code 0 means finalized, intact, and sealed and timestamped by
+certificates that chain to the ones you listed; 1 means invalid, not trusted,
+or a file that matches nothing; 3 valid and trusted but never closed; 2
+unreadable input. A run that is merely consistent does not exit 0: anyone can
+make one with a certificate and a timestamp authority of their own.
+
+A run stays verifiable after its seal certificate has expired: the Control
+Artifact and `run_end` carry timestamps from while it was valid, and the chain
+binds every event between them. `--expected-signer <x5t#S256>` pins the run to
+a certificate you know and trusts it without its issuer, but not past its
+expiry.
+
+`--trust` is one list for the run's signer and for the signers of Control
+Evaluations. If you list an independent evaluator's CA there, a run sealed by
+that CA passes too; pin the run with `--expected-signer` when that matters.
+
+In the library the same condition is a warning, as with the remote verifier:
+`result.verdict` says the run is consistent, `result.certificates[i].trust`
+and `result.warnings` say whether you know who made it. Check both, or pin
+the signer with `expected_signers`.
+
+What it does not do:
+
+- **Revocation is not checked.** No OCSP or CRL is fetched or read; the command
+  line's report says so. Check the reported signer certificates yourself if you
+  need it.
+- **A timestamp counts as time only from an authority you listed.** A token
+  from any other authority is reported, but an expired certificate is then
+  judged today, not at the token's time.
+- **You choose the anchors.** The SDK does not download the EU trusted lists.
+  A timestamp is `qualified` because its TSA chains to a certificate *you*
+  listed as qualified.
+- **Hybrid (ML-DSA) seals are not verified locally**; such a seal is reported
+  `pqc: not_checked` and never complete. Agent runs are not sealed that way.
+- **It is stricter than a browser about what it cannot enforce.** A chain with
+  name or policy constraints is reported as not trusted rather than accepted.
 
 ### Showing a run in Sigill
 
