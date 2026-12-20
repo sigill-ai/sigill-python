@@ -107,8 +107,9 @@ def _digests(objects: Sequence[AgentRunObject]) -> dict[str, str]:
     return d
 
 
-def _signed_digests(objects: Sequence[AgentRunObject]) -> list[SignedObjectDigest]:
-    return [SignedObjectDigest(uri=o.uri, hash_hex=hash_bytes(o.data), content_type=o.content_type) for o in objects]
+def _signed_digests(objects: Sequence[AgentRunObject], digests: Mapping[str, str]) -> list[SignedObjectDigest]:
+    # Reuses the digests from _digests: each payload is hashed once per seal.
+    return [SignedObjectDigest(uri=o.uri, hash_hex=digests[o.uri], content_type=o.content_type) for o in objects]
 
 
 def _seal(client: Any, envelope: dict, digests: Sequence[SignedObjectDigest], profile_content_type: str,
@@ -456,7 +457,7 @@ class AgentRun:
         _prevalidate(envelope, CONTROL_ARTIFACT_SCHEMA)
         digests = _digests(objects)
 
-        result = _seal(client, envelope, _signed_digests(objects), CONTROL_ARTIFACT_CONTENT_TYPE,
+        result = _seal(client, envelope, _signed_digests(objects, digests), CONTROL_ARTIFACT_CONTENT_TYPE,
                        str(certificate_id), timestamp=True,
                        qualified=qualified or bool(qualified_for & QualifiedArtifacts.CONTROL_ARTIFACT))
         if result.timestamped_by is None:
@@ -977,7 +978,7 @@ class AgentRun:
         _check_free_text(envelope)
         _prevalidate(envelope, _execution_schema_for(envelope))  # raises before anything is sealed
         try:
-            result = _seal(self._client, envelope, _signed_digests(objects), EXECUTION_EVIDENCE_CONTENT_TYPE,
+            result = _seal(self._client, envelope, _signed_digests(objects, digests), EXECUTION_EVIDENCE_CONTENT_TYPE,
                            self._certificate_id, timestamp=stamp,
                            qualified=self._qualified or (step_type == "run_end"
                                                          and bool(self._qualified_for & QualifiedArtifacts.RUN_END)))
