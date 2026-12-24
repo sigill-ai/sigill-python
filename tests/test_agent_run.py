@@ -29,6 +29,8 @@ from sigill_sdk import (
     AgentControlSet,
     AgentDefinition,
     AgentRun,
+    AgentRunTreeBundle,
+    AgentRunTreeOptions,
     AgentRunArtifact,
     AgentRunBundle,
     AgentRunBundleFormatError,
@@ -48,6 +50,7 @@ from sigill_sdk import (
     signature_sha256,
     signer_of,
     verify_agent_run,
+    verify_agent_run_tree,
 )
 from sigill_sdk._agent_profiles import (
     CONTROL_ARTIFACT_SCHEMA,
@@ -170,6 +173,14 @@ def test_shared_certificate_says_so_and_a_mark_can_be_expected() -> None:
     assert other.checks["signatures"] == "bad"
     midway = verify_agent_run(run("107-organisation-mark-from-midway.json"), shared, expected_signers=mine)
     assert any("a mark is expected" in f for f in midway.findings)
+
+    # The same pin on a run tree's root: a root that is only partly marked does not meet it.
+    def root(name: str) -> set[str]:
+        tree = AgentRunTreeBundle(None, [run(name)])
+        return {f.code for f in verify_agent_run_tree(tree, shared, AgentRunTreeOptions(expected_root_signer=mine[0])).findings}
+
+    assert "unexpected_root" not in root("105-organisation-mark.json")
+    assert "unexpected_root" in root("107-organisation-mark-from-midway.json")
 
 
 RUN_VECTORS = sorted(p.name for p in (VECTORS / "runs").glob("*.json"))

@@ -402,7 +402,7 @@ EVAL_OK = {"subjectBound": True, "controlSetDigestMatches": True, "baselineDiges
 
 def scenario(name, description, b, verdict, checks, *, binding="bound", missing=None, findings=None,
              evaluations=None, ascii_only=False, warnings=None, model_calls=None,
-             organisation_mark=None) -> None:
+             organisation_mark="") -> None:
     """warnings: substrings, and their exact number. model_calls: (modelCalls, modelCallsWithVendorRefs), pinned when given."""
     before, plausible = seal_time(b)
     exp = dict(ALL_OK)
@@ -416,7 +416,7 @@ def scenario(name, description, b, verdict, checks, *, binding="bound", missing=
     }
     if model_calls is not None:
         expected["modelCalls"], expected["modelCallsWithVendorRefs"] = model_calls
-    if organisation_mark is not None:
+    if organisation_mark != "":
         expected["organisationMark"] = organisation_mark
     write(f"runs/{name}.json", {"description": description, "bundle": b, "expected": expected}, ascii_only=ascii_only)
 
@@ -1353,11 +1353,11 @@ def main() -> None:
     scenario("106-organisation-mark-of-another", "run_end is sealed with the same certificate by another organisation: every "
              "signature and link holds, and the run is still invalid.", bundle(control, arts), "run_invalid",
              {"objects": "warn", "signatures": "bad"}, findings=["seq 4: sealed for a different organisation than the run"],
-             organisation_mark=mine)
+             organisation_mark=None)
     control, arts = marked([None, None, None, mine, mine, mine])
     scenario("107-organisation-mark-from-midway", "The certificate's owner began to mark seals while the run was open: the "
              "unmarked seals are reported, never judged.", bundle(control, arts), "run_finalized", {"objects": "warn"},
-             warnings=["several organisations share"], organisation_mark=mine)
+             warnings=["several organisations share"], organisation_mark=None)
 
     p, control, arts = standard()
     text = json.dumps(bundle(control, arts), separators=(",", ":"))

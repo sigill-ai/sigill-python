@@ -1706,7 +1706,7 @@ def verify_agent_run(bundle: AgentRunBundle, verifier: BlindObjectsVerifier, *,
         timestamps=AgentRunTimestampSummary(len(arts), ts_required, ts_present, ts_valid, anchor_valid, policy,
                                             policy_signed),
         certificates=certificates, control=control, artifacts=verdicts, evaluations=evaluations,
-        fingerprint=_safe_fingerprint(bundle), signer=run_signer, organisation_mark=run_mark, control_sealed_before_run=sealed_before_run,
+        fingerprint=_safe_fingerprint(bundle), signer=run_signer, organisation_mark=run_mark if all(m == run_mark for m in marks) else None, control_sealed_before_run=sealed_before_run,
         event_times_plausible=plausible, notes=notes, enforcement_findings=enforcement_findings,
         model_calls=len(model_steps),
         model_calls_with_vendor_refs=sum(1 for st in model_steps

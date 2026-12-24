@@ -132,6 +132,8 @@ still be the same.
   artifact of the run has no mark. This holds for a pinned certificate too.
 - An expected signer (§3) is the thumbprint alone, or `<x5t#S256>.<mark>` for one organisation
   under a shared certificate. Pinned with a mark, every artifact MUST carry that mark.
+- A verifier reports the run's mark only when every artifact carries it. Wherever else a signer is
+  expected (a run tree's root, an agent's affiliation), a mark matches only such a run.
 - A mark shows that one organisation made the run. It does not say which.
 
 ## 4. Timestamp policy (normative)
