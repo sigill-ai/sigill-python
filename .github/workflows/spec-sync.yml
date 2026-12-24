@@ -16,7 +16,7 @@ jobs:
   spec-sync:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Pick the other SDK branch
         id: other
         env:
@@ -27,7 +27,7 @@ jobs:
           else
             echo "ref=main" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: sigill-ai/sigill-dotnet
           ref: ${{ steps.other.outputs.ref }}
