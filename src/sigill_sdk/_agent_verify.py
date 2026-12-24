@@ -36,6 +36,8 @@ from sigill_sdk._agent_profiles import (
     _TimestampCoverage,
     utf16_key,
     signature_sha256,
+    is_expected_signer,
+    organisation_mark_of,
     signer_of,
 )
 from sigill_sdk._agent_policy import POLICY_CONTROL_SET_CONTENT_TYPE, AgentPolicy, _build_facts
@@ -92,6 +94,8 @@ class SignerCertificateInfo:
     issuer: str
     not_after: str
     trust: str
+    shared: bool = False
+    """The service says that several organisations seal with this certificate (common rules §3.1)."""
 
 
 @dataclass(frozen=True)
@@ -126,7 +130,8 @@ class BlindObjectsVerdict:
                                          _str(c.get("notAfter")) or "",
                                          # the service's chain verdict; older services only report isSelfSigned
                                          _str(c.get("trust"))
-                                         or ("self_signed" if c.get("isSelfSigned") is True else "issuer_distinct"))
+                                         or ("self_signed" if c.get("isSelfSigned") is True else "issuer_distinct"),
+                                         c.get("shared") is True)
         return cls(
             signature_valid=r.get("signatureValid") is True,
             complete=r.get("complete") is True,
@@ -357,6 +362,9 @@ class AgentRunVerificationResult:
     """Deterministic fingerprint of everything the verdict depends on (§8.2); None when not valid I-JSON."""
     signer: Optional[str] = None
     """The run's signer: ``x5t#S256`` of its signing certificate (§3)."""
+    organisation_mark: Optional[str] = None
+    """The organisation mark of the run (§3.1), or None: one organisation among those that share the certificate. To
+    accept only that organisation, expect the signer ``f"{signer}.{organisation_mark}"``."""
     control_sealed_before_run: Optional[bool] = None
     """Seal time, defence in depth (§8): the Control Artifact's timestamp is not later than run_start's."""
     event_times_plausible: Optional[bool] = None
@@ -1179,7 +1187,20 @@ def verify_agent_run(bundle: AgentRunBundle, verifier: BlindObjectsVerifier, *,
     chain_ok = env_ok = sig_ok = ts_ok = obj_ok = True
     obj_warn = False
     later_binds_ok = True
-    if run_signer is not None and expected_signers is not None and run_signer not in expected_signers:
+    # §3.1: one organisation per run. Every mark must be the run's; a seal without one is only reported, unless a mark is pinned.
+    marks = [organisation_mark_of(s.jws) for s in good + ([ctl] if ctl is not None else [])]
+    run_mark = (organisation_mark_of(reference.jws) if reference else None) or next((m for m in marks if m is not None), None)
+    mark_pinned = (run_signer is not None and expected_signers is not None and run_signer not in expected_signers
+                   and is_expected_signer(expected_signers, run_signer, run_mark))
+
+    def mark_problem(jws: dict) -> Optional[str]:
+        mark = organisation_mark_of(jws)
+        if mark is None:
+            return "carries no organisation mark, and a mark is expected" if mark_pinned else None
+        return None if mark == run_mark else "sealed for a different organisation than the run (organisation mark)"
+
+    if run_signer is not None and expected_signers is not None \
+            and not is_expected_signer(expected_signers, run_signer, run_mark):
         sig_ok = False
         findings.append(f"The run's signer (x5t#S256 {run_signer}) is not among the expected signers.")
 
@@ -1222,6 +1243,10 @@ def verify_agent_run(bundle: AgentRunBundle, verifier: BlindObjectsVerifier, *,
         elif signer != run_signer:
             sig_ok = False
             findings.append(f"{label}: signed by a different certificate than the run (x5t#S256 {signer}).")
+        other = mark_problem(sa.jws)
+        if other is not None:
+            sig_ok = False
+            findings.append(f"{label}: {other}.")
         cty_problem = _content_type_problem(sa.jws, EXECUTION_EVIDENCE_CONTENT_TYPE)
         if cty_problem is not None:
             sig_ok = False
@@ -1330,6 +1355,10 @@ def verify_agent_run(bundle: AgentRunBundle, verifier: BlindObjectsVerifier, *,
         elif signer != run_signer:
             sig_ok = False
             findings.append(f"{label}: signed by a different certificate than the run (x5t#S256 {signer}).")
+        other = mark_problem(ctl.jws)
+        if other is not None:
+            sig_ok = False
+            findings.append(f"{label}: {other}.")
         cty_problem = _content_type_problem(ctl.jws, CONTROL_ARTIFACT_CONTENT_TYPE)
         if cty_problem is not None:
             sig_ok = False
@@ -1526,7 +1555,8 @@ def verify_agent_run(bundle: AgentRunBundle, verifier: BlindObjectsVerifier, *,
         if signer_problem is not None:
             signature_valid = False
             ef.append(f"{label}: {signer_problem}.")
-        elif expected_evaluation_signers is not None and signer not in expected_evaluation_signers:
+        elif expected_evaluation_signers is not None \
+                and not is_expected_signer(expected_evaluation_signers, signer, organisation_mark_of(sa.jws)):
             signature_valid = False
             ef.append(f"{label}: its signer (x5t#S256 {signer}) is not among the expected evaluation signers.")
         cty_problem = _content_type_problem(sa.jws, CONTROL_EVALUATION_CONTENT_TYPE)
@@ -1650,12 +1680,22 @@ def verify_agent_run(bundle: AgentRunBundle, verifier: BlindObjectsVerifier, *,
                                 f"expected signers were given: the run is consistent, but the verdict does not "
                                 f"establish who produced it.")
 
+    # §3.1: a shared certificate names its owner, not the organisation that used it.
+    shared = not mark_pinned and (run_mark is not None or any(c.shared for c in certificates))
+    if shared and None in marks:
+        warnings.append("Sealed with a certificate that several organisations share: this shows who owns the certificate, "
+                        "not which organisation made the run.")
+
     verdict = "run_invalid" if "bad" in checks.values() else "run_finalized" if end is not None else "run_open"
     # The reference form is reported, never judged (v2 §5.4): a note, not a warning, and no check state changes.
     all_signatures = ([bundle.control_artifact.signature] if bundle.control_artifact is not None else []) + \
         [a.signature for a in bundle.artifacts] + [e.signature for e in bundle.evaluations]
     legacy = sum(1 for j in all_signatures if strict_envelope_reference(j) == LEGACY_REFERENCE)
-    notes = ([f"{legacy} of {len(all_signatures)} artifact(s): {LEGACY_DIAGNOSTIC}."] if legacy else []) + eval_notes
+    notes = ([f"{legacy} of {len(all_signatures)} artifact(s): {LEGACY_DIAGNOSTIC}."] if legacy else [])
+    if shared and None not in marks and sig_ok:
+        notes.append("Sealed with a certificate that several organisations share. Every seal carries the same "
+                     "organisation mark, so one organisation made the whole run; the mark does not say which.")
+    notes += eval_notes
     model_steps = [st for st in (_obj(g.env.get("step")) for g in good)
                    if st is not None and _str(st.get("type")) == "model_output"]
     return AgentRunVerificationResult(
@@ -1666,7 +1706,7 @@ def verify_agent_run(bundle: AgentRunBundle, verifier: BlindObjectsVerifier, *,
         timestamps=AgentRunTimestampSummary(len(arts), ts_required, ts_present, ts_valid, anchor_valid, policy,
                                             policy_signed),
         certificates=certificates, control=control, artifacts=verdicts, evaluations=evaluations,
-        fingerprint=_safe_fingerprint(bundle), signer=run_signer, control_sealed_before_run=sealed_before_run,
+        fingerprint=_safe_fingerprint(bundle), signer=run_signer, organisation_mark=run_mark, control_sealed_before_run=sealed_before_run,
         event_times_plausible=plausible, notes=notes, enforcement_findings=enforcement_findings,
         model_calls=len(model_steps),
         model_calls_with_vendor_refs=sum(1 for st in model_steps

@@ -84,6 +84,7 @@ from sigill_sdk._sign_objects import (
 )
 from sigill_sdk._agent_profiles import (
     signature_sha256,
+    organisation_mark_of,
     signer_of,
 )
 from sigill_sdk._agent_types import (
@@ -279,6 +280,7 @@ __all__ = [
     "TrustStore",
     "seal_control_evaluation",
     "signature_sha256",
+    "organisation_mark_of",
     "signer_of",
     "verify_agent_run",
     "verify_agent_run_tree",

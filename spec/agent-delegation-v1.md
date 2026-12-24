@@ -228,7 +228,8 @@ hex.
   structural validity.
 - A shared certificate (e.g. a platform seal) proves signature consistency, not
   affiliation. Verifiers MUST report `affiliation: unknown` for runs signed with one,
-  unless an external identity policy says otherwise.
+  unless an external identity policy says otherwise. An expected signer with an organisation
+  mark (common rules §3.1) is such a policy.
 - **Cross-tree and cross-tenant grafting** is detected structurally only when the
   signed references disagree (`unbound`, `child_only`). A run grafted with consistent
   references, by someone able to sign with the same shared key, is detectable only under

@@ -110,6 +110,30 @@ compute from the public signatures is otherwise undetectable.
   against a key looked up by `kid`, tenant or registry. `POST
   /seal/verify-objects` does.
 
+### 3.1 One organisation per run, under a shared certificate (normative)
+
+A service may seal for many organisations with one certificate of its own. There §3 proves only
+that the run went through that service: another customer could append events, and the signer would
+still be the same.
+
+- Such a service SHOULD sign an **organisation mark** into the protected header of every artifact:
+  one entry of `srAts.claimed` (ETSI TS 119 182-1) with `mediaType`
+  `application/vnd.sigill.organisation-mark`, `encoding` `8bit`, and `qVals` holding one non-empty
+  string. The same organisation always gets the same mark under that certificate. The service, never
+  the caller, sets it. It MUST NOT let a reader identify the organisation, or compute the mark from
+  a guess of who it is.
+- A header with no such entry, with more than one, or with a malformed one carries no mark.
+- The run's mark is the reference event's (`run_start`, else the first event), else the first mark
+  found, else the Control Artifact's. Any other mark in the Control Artifact or an event fails
+  `signatures`.
+- An artifact without a mark does not fail the run: seals made before the service began to mark
+  them stay valid. A verifier MUST warn that the organisation is not established when the
+  certificate is known to be shared — a mark is present, or the signature service says so — and any
+  artifact of the run has no mark. This holds for a pinned certificate too.
+- An expected signer (§3) is the thumbprint alone, or `<x5t#S256>.<mark>` for one organisation
+  under a shared certificate. Pinned with a mark, every artifact MUST carry that mark.
+- A mark shows that one organisation made the run. It does not say which.
+
 ## 4. Timestamp policy (normative)
 
 Signing every event is cheap; timestamping every event is not, in money or in

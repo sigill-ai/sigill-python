@@ -16,7 +16,7 @@ import json
 import math
 import re
 from datetime import datetime, timezone
-from typing import Any, Mapping, Optional
+from typing import Any, Iterable, Mapping, Optional
 
 from sigill_sdk._canonical import canonicalize, hash_bytes
 from sigill_sdk._schema import validate_profile
@@ -252,6 +252,24 @@ def signer_of(signature: Mapping[str, Any]) -> tuple[Optional[str], Optional[str
     if _b64u_encode(hashlib.sha256(leaf).digest()) != thumb:
         return None, "its x5t#S256 is not the SHA-256 of x5c[0]"
     return thumb, None
+
+
+def organisation_mark_of(signature: Mapping[str, Any]) -> Optional[str]:
+    """The organisation mark (§3.1): tells the organisations that seal with one shared certificate apart, without
+    saying who they are. None when the classical signature carries none that can be read."""
+    classical = _classical_entries(signature)
+    if len(classical) != 1 or classical[0][1] is None:
+        return None
+    claimed = (_obj(classical[0][1].get("srAts")) or {}).get("claimed")
+    marks = [c for c in (claimed if isinstance(claimed, list) else [])
+             if isinstance(c, dict) and c.get("mediaType") == "application/vnd.sigill.organisation-mark"]
+    values = marks[0].get("qVals") if len(marks) == 1 else None
+    return (_str(values[0]) or None) if isinstance(values, list) and len(values) == 1 else None
+
+
+def is_expected_signer(expected: Iterable[str], thumbprint: Optional[str], mark: Optional[str]) -> bool:
+    """An expected signer is a thumbprint, or ``thumbprint.mark`` for one organisation under a shared certificate (§3.1)."""
+    return thumbprint is not None and any(e == thumbprint or (mark is not None and e == f"{thumbprint}.{mark}") for e in expected)
 
 
 def _content_type_problem(jws: Mapping[str, Any], expected: str) -> Optional[str]:

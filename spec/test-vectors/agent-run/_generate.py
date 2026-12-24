@@ -9,7 +9,7 @@ in README.md — not real JAdES — so the vectors exercise the profile layer
 binding, evaluations, fingerprint) without depending on issued certificates.
 Expected results are declared here, never derived from an SDK.
 
-    pip install jcs
+    pip install jcs==0.2.1
     python _generate.py
 """
 
@@ -134,9 +134,9 @@ def stamp_of(a: dict) -> str | None:
     return old["genTime"] if old else None
 
 
-def resign(a: dict, cty: str, cert: bytes = CERT_A, envelope_ref: str | None = None) -> None:
+def resign(a: dict, cty: str, cert: bytes = CERT_A, envelope_ref: str | None = None, extra: dict | None = None) -> None:
     a["signature"] = stub_sign(a["envelope"], a["objectDigests"], cty, timestamp=stamp_of(a), cert=cert,
-                               envelope_ref=envelope_ref or envelope_ref_of(a))
+                               envelope_ref=envelope_ref or envelope_ref_of(a), extra=extra)
 
 
 def envelope_ref_of(a: dict) -> str | None:
@@ -248,6 +248,12 @@ def build_run(steps: list, payloads: dict, *, control: dict | None, finish: bool
         seal("run_end", steps[-1]["minute"] + 1, {"runDisposition": "completed"}, [], end_stamp, False, end_cert,
              stamp_at=end_stamp_at)
     return arts
+
+
+def organisation_mark(value: str) -> dict:
+    """Common rules §3.1: the signed mark of one organisation under a certificate that several share."""
+    return {"srAts": {"claimed": [{"mediaType": "application/vnd.sigill.organisation-mark", "encoding": "8bit",
+                                   "qVals": [value]}]}}
 
 
 def rechain(arts: list, from_seq: int) -> None:
@@ -395,7 +401,8 @@ EVAL_OK = {"subjectBound": True, "controlSetDigestMatches": True, "baselineDiges
 
 
 def scenario(name, description, b, verdict, checks, *, binding="bound", missing=None, findings=None,
-             evaluations=None, ascii_only=False, warnings=None, model_calls=None) -> None:
+             evaluations=None, ascii_only=False, warnings=None, model_calls=None,
+             organisation_mark=None) -> None:
     """warnings: substrings, and their exact number. model_calls: (modelCalls, modelCallsWithVendorRefs), pinned when given."""
     before, plausible = seal_time(b)
     exp = dict(ALL_OK)
@@ -409,6 +416,8 @@ def scenario(name, description, b, verdict, checks, *, binding="bound", missing=
     }
     if model_calls is not None:
         expected["modelCalls"], expected["modelCallsWithVendorRefs"] = model_calls
+    if organisation_mark is not None:
+        expected["organisationMark"] = organisation_mark
     write(f"runs/{name}.json", {"description": description, "bundle": b, "expected": expected}, ascii_only=ascii_only)
 
 
@@ -1319,6 +1328,36 @@ def main() -> None:
     p, control, arts = standard(tweak=v3({"vendorRefs": model_call["vendorRefs"]}, on_type="tool_call"))
     scenario("104-model-call-members-on-tool-call", "Model-call members on a tool_call: they belong to model_output only.",
              bundle(control, arts), "run_invalid", {"objects": "warn", "envelope": "bad"}, findings=["step"])
+
+    # ── Common rules §3.1: several organisations under one certificate ──
+    mine, theirs = "b3JnYW5pc2F0aW9uLUE", "b3JnYW5pc2F0aW9uLUI"
+
+    def marked(marks: list) -> tuple:
+        """The standard run, every artifact re-sealed with its mark: marks[0] the control basis, then the events."""
+        _, control, arts = standard()
+        extra = [organisation_mark(m) if m else None for m in marks]
+        resign(control, CTY["control"], extra=extra[0])
+        arts[0]["envelope"]["binds"]["controlArtifactSignatureSha256"] = signature_sha256(control["signature"])
+        for i, a in enumerate(arts):
+            if i > 0:
+                a["envelope"]["chain"]["prevSignatureSha256"] = signature_sha256(arts[i - 1]["signature"])
+            if a["envelope"]["step"]["type"] == "run_end":
+                a["envelope"]["step"]["finalPrevSignatureSha256"] = a["envelope"]["chain"]["prevSignatureSha256"]
+            resign(a, CTY["event"], extra=extra[i + 1])
+        return control, arts
+
+    control, arts = marked([mine] * 6)
+    scenario("105-organisation-mark", "Every seal carries the same organisation mark: one organisation made the whole run.",
+             bundle(control, arts), "run_finalized", {"objects": "warn"}, organisation_mark=mine)
+    control, arts = marked([mine] * 5 + [theirs])
+    scenario("106-organisation-mark-of-another", "run_end is sealed with the same certificate by another organisation: every "
+             "signature and link holds, and the run is still invalid.", bundle(control, arts), "run_invalid",
+             {"objects": "warn", "signatures": "bad"}, findings=["seq 4: sealed for a different organisation than the run"],
+             organisation_mark=mine)
+    control, arts = marked([None, None, None, mine, mine, mine])
+    scenario("107-organisation-mark-from-midway", "The certificate's owner began to mark seals while the run was open: the "
+             "unmarked seals are reported, never judged.", bundle(control, arts), "run_finalized", {"objects": "warn"},
+             warnings=["several organisations share"], organisation_mark=mine)
 
     p, control, arts = standard()
     text = json.dumps(bundle(control, arts), separators=(",", ":"))

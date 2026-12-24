@@ -23,6 +23,7 @@ from sigill_sdk._agent_profiles import (
     _reject_constant,
     _reject_duplicates,
     _str,
+    is_expected_signer,
     signature_sha256,
     utf16_key,
 )
@@ -139,7 +140,7 @@ class AgentRunTreeOptions:
     expected_root_run_end_signature_sha256: Optional[str] = None
     """The ``signatureSha256`` of the root's ``run_end``."""
     expected_root_signer: Optional[str] = None
-    """The root's signer (``x5t#S256``)."""
+    """The root's signer: ``x5t#S256``, or ``x5t#S256.mark`` (common rules §3.1)."""
     expected_signers: Optional[Mapping[str, Sequence[str]]] = None
     """Attribution policy for one organisation context (§5): ``agent.id`` → expected signers (``x5t#S256``).
     A run whose agent is listed and whose signer is not fails ``signatures``."""
@@ -446,7 +447,8 @@ def verify_agent_run_tree(tree: AgentRunTreeBundle, verifier: BlindObjectsVerifi
             if h is not None and root.run_end_sig != h:
                 problems.append("its run_end is not the expected one")
             sg = options.expected_root_signer
-            if sg is not None and results[root.index].signer != sg:
+            if sg is not None and not is_expected_signer([sg], results[root.index].signer,
+                                                          results[root.index].organisation_mark):
                 problems.append("it is not signed by the expected signer")
         if problems:
             find("unexpected_root", "The derived root does not match the expected root: " + "; ".join(problems) + ".")
@@ -543,7 +545,7 @@ def verify_agent_run_tree(tree: AgentRunTreeBundle, verifier: BlindObjectsVerifi
 def _affiliation(s: _Summary, r: AgentRunVerificationResult, o: AgentRunTreeOptions) -> str:
     if s.agent_id is None or o.expected_signers is None or s.agent_id not in o.expected_signers:
         return "unknown"
-    return "confirmed" if r.signer is not None and r.signer in o.expected_signers[s.agent_id] else "mismatch"
+    return "confirmed" if is_expected_signer(o.expected_signers[s.agent_id], r.signer, r.organisation_mark) else "mismatch"
 
 
 def _stopped(findings: list[AgentRunTreeFinding], sums: list[_Summary],

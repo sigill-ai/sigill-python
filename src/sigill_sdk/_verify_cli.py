@@ -93,7 +93,7 @@ def _report(r: AgentRunVerificationResult, unmatched: list[str], untrusted: list
         "result": "failed" if failed else "open" if r.verdict == "run_open" else "ok",
         "verdict": r.verdict, "checks": r.checks, "binding": r.binding, "findings": r.findings, "warnings": r.warnings,
         "notes": r.notes, "agentId": r.agent_id, "agentVersion": r.agent_version, "correlationId": r.correlation_id,
-        "disposition": r.disposition, "signer": r.signer, "fingerprint": r.fingerprint,
+        "disposition": r.disposition, "signer": r.signer, "organisationMark": r.organisation_mark, "fingerprint": r.fingerprint,
         "certificates": [{"subject": c.subject, "issuer": c.issuer, "notAfter": c.not_after, "trust": c.trust}
                          for c in r.certificates],
         "events": len(r.artifacts), "missingSeqs": r.missing_seqs,
@@ -144,7 +144,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         at = _instant(args.at) if args.at is not None else datetime.now(timezone.utc)
         bundle = AgentRunBundle.parse(Path(args.bundle).read_text(encoding="utf-8"))
         # A pin lists the certificate itself (§8): it is then trusted like any anchor, within its validity.
-        trust = TrustStore(tuple(trust.signer_anchors) + tuple(_pinned(bundle, set(args.expected_signer or []))),
+        trust = TrustStore(tuple(trust.signer_anchors) + tuple(_pinned(bundle, {p.split(".")[0] for p in args.expected_signer or []})),
                            trust.tsa_anchors, trust.qualified_tsa_anchors)
         by_digest = _signed_digests(bundle)
         payloads, unmatched = dict(bundle.payloads), []
