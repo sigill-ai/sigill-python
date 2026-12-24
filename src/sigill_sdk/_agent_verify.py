@@ -362,9 +362,6 @@ class AgentRunVerificationResult:
     """Deterministic fingerprint of everything the verdict depends on (§8.2); None when not valid I-JSON."""
     signer: Optional[str] = None
     """The run's signer: ``x5t#S256`` of its signing certificate (§3)."""
-    organisation_mark: Optional[str] = None
-    """The organisation mark of the run (§3.1), or None: one organisation among those that share the certificate. To
-    accept only that organisation, expect the signer ``f"{signer}.{organisation_mark}"``."""
     control_sealed_before_run: Optional[bool] = None
     """Seal time, defence in depth (§8): the Control Artifact's timestamp is not later than run_start's."""
     event_times_plausible: Optional[bool] = None
@@ -381,6 +378,9 @@ class AgentRunVerificationResult:
     enforcement_findings: list[EnforcementFinding] = field(default_factory=list)
     """The ``enforcement`` check's findings, in the order of Agent Enforcement v1 §5 (each also in :attr:`findings`).
     A verifier does not evaluate the policy: a guard that skipped a due denial or halt is not found here."""
+    organisation_mark: Optional[str] = None
+    """The organisation mark every artifact of the run carries (§3.1), or None: one organisation among those that share the certificate. To
+    accept only that organisation, expect the signer ``f"{signer}.{organisation_mark}"``."""
 
     @property
     def scope(self) -> str:
@@ -1207,8 +1207,11 @@ def verify_agent_run(bundle: AgentRunBundle, verifier: BlindObjectsVerifier, *,
     ts_required = ts_present = ts_valid = 0
     anchor_valid = False
     certificates: list[SignerCertificateInfo] = []
+    shared_certificate = False
 
     def add_certificate(cert: Optional[SignerCertificateInfo]) -> None:
+        nonlocal shared_certificate
+        shared_certificate = shared_certificate or (cert is not None and cert.shared)
         if cert is not None and not any(x.subject == cert.subject and x.issuer == cert.issuer for x in certificates):
             certificates.append(cert)
     verdicts: list[AgentStepVerdict] = []
@@ -1681,7 +1684,7 @@ def verify_agent_run(bundle: AgentRunBundle, verifier: BlindObjectsVerifier, *,
                                 f"establish who produced it.")
 
     # §3.1: a shared certificate names its owner, not the organisation that used it.
-    shared = not mark_pinned and (run_mark is not None or any(c.shared for c in certificates))
+    shared = run_mark is not None or shared_certificate
     if shared and None in marks:
         warnings.append("Sealed with a certificate that several organisations share: this shows who owns the certificate, "
                         "not which organisation made the run.")

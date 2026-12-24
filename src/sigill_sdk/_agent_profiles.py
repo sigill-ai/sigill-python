@@ -263,7 +263,7 @@ def organisation_mark_of(signature: Mapping[str, Any]) -> Optional[str]:
     claimed = (_obj(classical[0][1].get("srAts")) or {}).get("claimed")
     marks = [c for c in (claimed if isinstance(claimed, list) else [])
              if isinstance(c, dict) and c.get("mediaType") == "application/vnd.sigill.organisation-mark"]
-    values = marks[0].get("qVals") if len(marks) == 1 else None
+    values = marks[0].get("qVals") if len(marks) == 1 and marks[0].get("encoding") == "8bit" else None
     return (_str(values[0]) or None) if isinstance(values, list) and len(values) == 1 else None
 
 

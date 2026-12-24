@@ -48,6 +48,7 @@ from sigill_sdk import (
     SignerCertificateInfo,
     bundle_fingerprint,
     signature_sha256,
+    organisation_mark_of,
     signer_of,
     verify_agent_run,
     verify_agent_run_tree,
@@ -173,6 +174,16 @@ def test_shared_certificate_says_so_and_a_mark_can_be_expected() -> None:
     assert other.checks["signatures"] == "bad"
     midway = verify_agent_run(run("107-organisation-mark-from-midway.json"), shared, expected_signers=mine)
     assert any("a mark is expected" in f for f in midway.findings)
+    assert len([w for w in midway.warnings if says in w]) == 1
+
+    # One artifact for which the service says "shared" is enough, whichever it is.
+    calls = []
+
+    def last_only(signature, digests):
+        calls.append(1)
+        return (shared if len(calls) == 6 else stub_verify)(signature, digests)
+
+    assert len([w for w in verify_agent_run(run("01-finalized-digests-only.json"), last_only).warnings if says in w]) == 1
 
     # The same pin on a run tree's root: a root that is only partly marked does not meet it.
     def root(name: str) -> set[str]:
@@ -181,6 +192,23 @@ def test_shared_certificate_says_so_and_a_mark_can_be_expected() -> None:
 
     assert "unexpected_root" not in root("105-organisation-mark.json")
     assert "unexpected_root" in root("107-organisation-mark-from-midway.json")
+
+
+MARK = {"mediaType": "application/vnd.sigill.organisation-mark", "encoding": "8bit", "qVals": ["m"]}
+
+
+@pytest.mark.parametrize("claims, mark", [
+    ([MARK], "m"),
+    ([MARK, MARK], None),
+    ([{k: v for k, v in MARK.items() if k != "encoding"}], None),
+    ([{**MARK, "encoding": "base64"}], None),
+    ([{**MARK, "qVals": ["m", "n"]}], None),
+    ([{**MARK, "qVals": [""]}], None),
+    ([{**MARK, "mediaType": "text/plain"}], None),
+])
+def test_a_malformed_mark_is_no_mark(claims, mark) -> None:
+    protected = _b64u(json.dumps({"alg": "ES256", "srAts": {"claimed": claims}}).encode())
+    assert organisation_mark_of({"signatures": [{"protected": protected, "signature": "AA"}]}) == mark
 
 
 RUN_VECTORS = sorted(p.name for p in (VECTORS / "runs").glob("*.json"))
