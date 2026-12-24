@@ -483,11 +483,18 @@ What to know:
   from a timer while a long run is idle.
 - **One certificate per run.** The Control Artifact and every event must be
   sealed with the same certificate; the verifier fails a run that mixes
-  signers, so events forged by anyone else cannot be appended. Pin your
+  signers, so events forged by someone with another certificate cannot be
+  appended. Pin your
   certificates' thumbprints with
   `client.verify_agent_run(bundle, expected_signers=[thumbprint])`
   (`result.signer` shows the run's), and the verifier's with
   `expected_evaluation_signers`.
+- **A shared certificate does not say who.** Without a certificate of your own
+  you seal with Sigill's, and so do others. Each such seal carries an
+  organisation mark: the verifier fails a run with events from two
+  organisations, and warns when a seal has no mark. The mark does not say which
+  organisation it is. To accept only one, expect
+  `f"{result.signer}.{result.organisation_mark}"`, taken from a run you trust.
 - **Keep the Control Artifact with the run.** `run_start` binds it, so a
   bundle without it fails the `control` check: leaving it out must not hide a
   stricter policy or a broken control basis.

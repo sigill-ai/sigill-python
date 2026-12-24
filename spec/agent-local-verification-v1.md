@@ -248,7 +248,8 @@ sigill-verify-run <bundle.json> --trust <pem> [--tsa-trust <pem>] [--qualified-t
     the run verdict. Every evaluation in the bundle is accounted for: one that the run verifier
     does not report as valid — including one it refuses before looking at its signature — is a
     finding too, because its signer was never established.
-  - *`--expected-signer`* pins the run to those certificates (common rules §8) and adds the
+  - *`--expected-signer`* pins the run to those certificates (common rules §8), or with `<x5t#S256>.<mark>` to one
+    organisation under a shared certificate (common rules §3.1), and adds the
     pinned certificates found in the bundle to the signer anchors. A pinned certificate is thus
     trusted without its issuer, but only within its validity at the judging time: a pin does not
     waive expiry.

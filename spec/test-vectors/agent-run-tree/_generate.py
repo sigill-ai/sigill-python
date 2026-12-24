@@ -7,7 +7,7 @@ Deterministic: fixed identifiers, times and bytes. Signatures come from the stub
 derived from an SDK: the tree verdict, every run's verdict, every edge's binding and
 completion state, the finding codes, the open reasons and the tree fingerprint.
 
-    pip install jcs
+    pip install jcs==0.2.1
     python _generate.py
 """
 

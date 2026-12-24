@@ -29,6 +29,8 @@ from sigill_sdk import (
     AgentControlSet,
     AgentDefinition,
     AgentRun,
+    AgentRunTreeBundle,
+    AgentRunTreeOptions,
     AgentRunArtifact,
     AgentRunBundle,
     AgentRunBundleFormatError,
@@ -46,8 +48,10 @@ from sigill_sdk import (
     SignerCertificateInfo,
     bundle_fingerprint,
     signature_sha256,
+    organisation_mark_of,
     signer_of,
     verify_agent_run,
+    verify_agent_run_tree,
 )
 from sigill_sdk._agent_profiles import (
     CONTROL_ARTIFACT_SCHEMA,
@@ -146,11 +150,72 @@ def test_signature_sha256_matches_vectors() -> None:
         assert signature_sha256(c["signature"]) == c["expected"], c["name"]
 
 
+def test_shared_certificate_says_so_and_a_mark_can_be_expected() -> None:
+    def run(name: str) -> AgentRunBundle:
+        return AgentRunBundle.parse(json.loads((VECTORS / "runs" / name).read_text(encoding="utf-8"))["bundle"])
+
+    def shared(signature, digests):
+        v = stub_verify(signature, digests)
+        return dataclasses.replace(v, certificate=dataclasses.replace(v.certificate, shared=True))
+
+    says = "several organisations share"
+    # Sealed before marks: only the service knows that the certificate is shared. Pinning it proves nothing more.
+    old = verify_agent_run(run("01-finalized-digests-only.json"), shared)
+    assert old.verdict == "run_finalized" and len([w for w in old.warnings if says in w]) == 1
+    pinned = verify_agent_run(run("01-finalized-digests-only.json"), shared, expected_signers=[old.signer])
+    assert len([w for w in pinned.warnings if says in w]) == 1
+
+    marked = verify_agent_run(run("105-organisation-mark.json"), shared)
+    assert marked.warnings == [] and len([n for n in marked.notes if says in n]) == 1
+
+    mine = [f"{marked.signer}.{marked.organisation_mark}"]
+    assert verify_agent_run(run("105-organisation-mark.json"), shared, expected_signers=mine).verdict == "run_finalized"
+    other = verify_agent_run(run("105-organisation-mark.json"), shared, expected_signers=[f"{marked.signer}.other"])
+    assert other.checks["signatures"] == "bad"
+    midway = verify_agent_run(run("107-organisation-mark-from-midway.json"), shared, expected_signers=mine)
+    assert any("a mark is expected" in f for f in midway.findings)
+    assert len([w for w in midway.warnings if says in w]) == 1
+
+    # One artifact for which the service says "shared" is enough, whichever it is.
+    calls = []
+
+    def last_only(signature, digests):
+        calls.append(1)
+        return (shared if len(calls) == 6 else stub_verify)(signature, digests)
+
+    assert len([w for w in verify_agent_run(run("01-finalized-digests-only.json"), last_only).warnings if says in w]) == 1
+
+    # The same pin on a run tree's root: a root that is only partly marked does not meet it.
+    def root(name: str) -> set[str]:
+        tree = AgentRunTreeBundle(None, [run(name)])
+        return {f.code for f in verify_agent_run_tree(tree, shared, AgentRunTreeOptions(expected_root_signer=mine[0])).findings}
+
+    assert "unexpected_root" not in root("105-organisation-mark.json")
+    assert "unexpected_root" in root("107-organisation-mark-from-midway.json")
+
+
+MARK = {"mediaType": "application/vnd.sigill.organisation-mark", "encoding": "8bit", "qVals": ["m"]}
+
+
+@pytest.mark.parametrize("claims, mark", [
+    ([MARK], "m"),
+    ([MARK, MARK], None),
+    ([{k: v for k, v in MARK.items() if k != "encoding"}], None),
+    ([{**MARK, "encoding": "base64"}], None),
+    ([{**MARK, "qVals": ["m", "n"]}], None),
+    ([{**MARK, "qVals": [""]}], None),
+    ([{**MARK, "mediaType": "text/plain"}], None),
+])
+def test_a_malformed_mark_is_no_mark(claims, mark) -> None:
+    protected = _b64u(json.dumps({"alg": "ES256", "srAts": {"claimed": claims}}).encode())
+    assert organisation_mark_of({"signatures": [{"protected": protected, "signature": "AA"}]}) == mark
+
+
 RUN_VECTORS = sorted(p.name for p in (VECTORS / "runs").glob("*.json"))
 
 
 def test_run_vectors_are_all_present() -> None:
-    assert len(RUN_VECTORS) == 104
+    assert len(RUN_VECTORS) == 107
 
 
 @pytest.mark.parametrize("name", RUN_VECTORS)
@@ -180,6 +245,8 @@ def test_run_vector_reproduces_expected_verdict(name: str) -> None:
     assert len(result.warnings) == expected["warningCount"], result.warnings
     assert result.control_sealed_before_run == expected["controlSealedBeforeRun"]
     assert result.event_times_plausible == expected["eventTimesPlausible"]
+    if "organisationMark" in expected:
+        assert result.organisation_mark == expected["organisationMark"]
     if "modelCalls" in expected:  # Agent Model Calls v1 vectors pin the counts
         assert (result.model_calls, result.model_calls_with_vendor_refs) == (expected["modelCalls"], expected["modelCallsWithVendorRefs"])
     assert len(result.evaluations) == len(expected["evaluations"])
