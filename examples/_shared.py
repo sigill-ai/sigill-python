@@ -1,6 +1,6 @@
 """Shared by the examples: the client from the environment, the agents and the example control set.
 
-Environment: SIGILL_API_KEY, SIGILL_CERTIFICATE_ID, SIGILL_BASE_URL (default: the SDK's default endpoint), and
+Environment: SIGILL_KEY, SIGILL_CERTIFICATE_ID, SIGILL_BASE_URL (default: the SDK's default endpoint), and
 SIGILL_CA_BUNDLE (a PEM file) when the endpoint uses a private certificate authority. The engine needs the policy extra: pip install "sigill-sdk[policy]".
 """
 
@@ -26,12 +26,10 @@ RESEARCHER = AgentDefinition("urn:example:agent:researcher", "1.0.0", AgentConfi
 
 def client_from_env() -> tuple[SigillClient, str]:
     """The client and the certificate id the examples seal with."""
-    # Without SIGILL_BASE_URL: the SDK's default endpoint, the one SigillClient(api_key) uses.
+    # Without SIGILL_BASE_URL: the SDK's default endpoint, the one SigillClient() uses.
     base_url = os.environ.get("SIGILL_BASE_URL") or inspect.signature(SigillClient).parameters["base_url"].default
-    api_key = os.environ["SIGILL_API_KEY"]
-    http = httpx.Client(base_url=base_url, headers={"Authorization": f"Bearer {api_key}"}, timeout=30,
-                        verify=os.environ.get("SIGILL_CA_BUNDLE") or True)
-    return SigillClient(api_key, base_url=base_url, http_client=http), os.environ["SIGILL_CERTIFICATE_ID"]
+    http = httpx.Client(base_url=base_url, timeout=30, verify=os.environ.get("SIGILL_CA_BUNDLE") or True)
+    return SigillClient(base_url=base_url, http_client=http), os.environ["SIGILL_CERTIFICATE_ID"]
 
 
 def report(client: SigillClient, bundle: AgentRunBundle, engine: object) -> None:

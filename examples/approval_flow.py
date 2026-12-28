@@ -3,7 +3,7 @@
 The policy denies a payments tool call unless an approval is bound to it. The approval names the tool and the digest
 of the exact arguments (ApprovalCovers); the retry is a new call with a new use id, and the approval binds it once.
 
-    SIGILL_BASE_URL=... SIGILL_API_KEY=... SIGILL_CERTIFICATE_ID=... python examples/approval_flow.py
+    SIGILL_BASE_URL=... SIGILL_KEY=... SIGILL_CERTIFICATE_ID=... python examples/approval_flow.py
 """
 
 from __future__ import annotations

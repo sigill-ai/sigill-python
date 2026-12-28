@@ -40,6 +40,7 @@ from sigill_sdk._client import DEFAULT_BASE_URL, SigillClient
 NAME = "sigill-mcp-gateway"
 PROTOCOL_VERSION = "2025-06-18"
 REFUSAL_META = "ai.sigill/refusal"
+KEY_VARIABLE = "SIGILL_KEY"
 API_KEY_VARIABLE = "SIGILL_API_KEY"
 _MAX_SAFE = 2**53 - 1
 _MAX_LINE = 16 * 1024 * 1024  # §3.2: bytes before the "\n"
@@ -385,7 +386,7 @@ _TOP = {"configVersion", "baseUrl", "certificateId", "agent", "activity", "contr
 
 
 def _is_api_key_name(name: str) -> bool:
-    return name.isascii() and name.upper() == API_KEY_VARIABLE  # ASCII case only (§9)
+    return name.isascii() and name.upper() in (KEY_VARIABLE, API_KEY_VARIABLE)  # ASCII case only (§9)
 
 
 def _text(v: Any) -> bool:
@@ -484,7 +485,7 @@ def _servers(servers: Any) -> list[dict]:
             raise ConfigError(f"servers[{i}]: command must be a string and args an array of strings")
         if not isinstance(env, dict) or not all(isinstance(v, str) for v in env.values()) \
                 or any(map(_is_api_key_name, env)):
-            raise ConfigError(f"servers[{i}]: env must map names to strings, and never set {API_KEY_VARIABLE}")
+            raise ConfigError(f"servers[{i}]: env must map names to strings, and never set {KEY_VARIABLE} or {API_KEY_VARIABLE}")
         out.append({"name": s["name"], "command": s["command"], "args": args, "env": env})
     return out
 
@@ -1228,11 +1229,16 @@ def main(argv: Optional[list[str]] = None) -> int:
     except Exception as e:  # noqa: BLE001 — e.g. the policy engine failed
         _say(f"cannot validate the configuration ({type(e).__name__})")
         return 1
-    api_key = os.environ.get(API_KEY_VARIABLE)
-    if not api_key:
-        _say(f"the API key is missing: set {API_KEY_VARIABLE}")
+    key = os.environ.get(KEY_VARIABLE) or os.environ.get(API_KEY_VARIABLE)
+    if not key:
+        _say(f"the key is missing: set {KEY_VARIABLE}")
         return 2
-    gateway = Gateway(config, _GatewayClient(api_key, base_url=config["base_url"]), engine)
+    try:
+        client = _GatewayClient(key, base_url=config["base_url"])
+    except ValueError as e:
+        _say(str(e))
+        return 2
+    gateway = Gateway(config, client, engine)
     for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"):
         if hasattr(signal, name):
             signal.signal(getattr(signal, name), lambda *_: gateway.stop("aborted"))

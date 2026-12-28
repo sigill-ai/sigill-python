@@ -50,11 +50,13 @@ from sigill_sdk._references import (
     pqc_pars_mismatch,
     strict_signed_pars,
 )
+from sigill_sdk._connection import KEY_PREFIX, Connection, ConnectionCheck, SystemKey, key_from
 from sigill_sdk._errors import (
     HashMismatch,
     InvalidProof,
     PdfUnsupported,
     SigillError,
+    SigillKeyRefused,
     TimestampUnavailable,
 )
 from sigill_sdk._evidence_v2 import (
@@ -304,52 +306,46 @@ class _IndexAnswer(NamedTuple):
     answered: bool = True   # False: no answer (a transport failure, or the deadline passed)
 
 
-# Retries of an idempotent seal (agent profiles common §6.2): short, bounded, never a second signature.
-_SEAL_RETRY_DELAYS = (0.5, 1.0, 2.0, 4.0)
-_SEAL_RETRY_BUDGET = 10.0
 _retry_sleep = time.sleep
-
-
-def _retryable(resp: httpx.Response) -> bool:
-    if resp.status_code in (408, 429, 500, 502, 503, 504):
-        return True
-    if resp.status_code == 409:
-        try:
-            problem = resp.json()
-        except ValueError:
-            return False
-        return isinstance(problem, dict) and problem.get("code") == "idempotency_in_progress"
-    return False
-
-
-def _retry_after(resp: httpx.Response) -> float | None:
-    try:
-        return min(float(resp.headers.get("Retry-After", "")), 5.0)
-    except ValueError:
-        return None
 
 
 class SigillClient:
     """Concrete implementation of ISigillAiEvidenceClient.
 
-    Construct once per process; the underlying httpx client is reusable.
+    Construct once per process and share it between threads. Constructing it calls nobody, so a program starts also
+    when Sigill is down; :meth:`check_connection` tells whether the key works.
+
+    :param api_key: the system's key (``sgk_…``), by default read from the environment variable ``SIGILL_KEY``. An API
+        key still works until 31 January 2027.
+    :param timeout: seconds one call may take in all, trying again included. After that it raises
+        :class:`SigillUnreachable`.
     """
 
     def __init__(
         self,
-        api_key: str,
+        api_key: str | None = None,
         *,
         base_url: str = DEFAULT_BASE_URL,
         timeout: float = 30.0,
         http_client: httpx.Client | None = None,
     ) -> None:
         self._base_url = base_url.rstrip("/")
-        self._http = http_client or httpx.Client(
+        key = key_from(api_key, http_client)
+        system = SystemKey(key) if key is not None and key.startswith(KEY_PREFIX) else None
+        http = http_client or httpx.Client(
             base_url=self._base_url,
-            headers={"Authorization": f"Bearer {api_key}"},
+            headers={} if system else {"Authorization": f"Bearer {key}"},
             timeout=timeout,
         )
+        # Signed for this address and no other: what one server is sent cannot be used at another.
+        audience = str(http.base_url).rstrip("/") or self._base_url
+        self._http = Connection(http, system, audience, lambda s: _retry_sleep(s))
         self._owns_http = http_client is None
+
+    def check_connection(self) -> ConnectionCheck:
+        """Does the key work, and is Sigill there? For the start of a program: never raises, waits at most about ten
+        seconds, and writes a warning to the ``sigill_sdk`` log when the answer is no."""
+        return self._http.check()
 
     # ------------------------------------------------------------------ seal
 
@@ -685,7 +681,8 @@ class SigillClient:
             timestamp=timestamp,
             reused_uris=_reused_uris,
         )
-        resp = self._post_idempotent("/seal/sign-hashes", body, idempotency_key)
+        resp = self._http.post("/seal/sign-hashes", json=body,
+                               headers={"Idempotency-Key": idempotency_key} if idempotency_key else None)
         if resp.status_code >= 400:
             raise SigillError(f"Blind sealing failed ({resp.status_code}): {resp.text}")
         raw = resp.json()
@@ -701,29 +698,6 @@ class SigillClient:
             pqc=bool(raw.get("pqc")),
             raw=raw,
         )
-
-    def _post_idempotent(self, path: str, body: dict, key: str | None) -> httpx.Response:
-        """POST once, or with an idempotency key, retry transient failures with the same key and body."""
-        if key is None:
-            return self._http.post(path, json=body)
-        waited = 0.0
-        for attempt in range(len(_SEAL_RETRY_DELAYS) + 1):
-            error: Exception | None = None
-            try:
-                resp = self._http.post(path, json=body, headers={"Idempotency-Key": key})
-                if not _retryable(resp):
-                    return resp
-                delay = _retry_after(resp)
-            except (httpx.TimeoutException, httpx.TransportError) as e:
-                resp, delay, error = None, None, e
-            if attempt == len(_SEAL_RETRY_DELAYS) or waited >= _SEAL_RETRY_BUDGET:
-                if resp is None:
-                    raise error  # type: ignore[misc]
-                return resp
-            delay = min(delay if delay is not None else _SEAL_RETRY_DELAYS[attempt], _SEAL_RETRY_BUDGET - waited)
-            _retry_sleep(delay)
-            waited += delay
-        raise AssertionError("unreachable")  # pragma: no cover
 
     # ---------------------------------------------------- verify_evidence_v2
 
@@ -938,8 +912,12 @@ class SigillClient:
         for attempt in (1, 2):
             try:
                 status, raw = self._index_post(body, deadline)
+            except SigillKeyRefused:
+                return _IndexAnswer("rejected", None, "401 key_refused", "key_refused", None)
             except Exception as e:  # noqa: BLE001 — a delivery failure never raises
                 return _IndexAnswer("pending", None, type(e).__name__, None, None, answered=False)
+            if status == 401 and attempt == 1 and self._http.renew():
+                continue
             # The status decides; the body (when it was read whole, within 64 KiB) only refines it.
             unexpected = f"{status} unexpected_response"
             try:

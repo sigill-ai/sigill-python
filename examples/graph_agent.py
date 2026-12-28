@@ -4,7 +4,7 @@ Branch "research" searches and finishes; branch "cleanup" tries to delete a file
 (its own enforced run, under the same control set) does a search. One denial does not halt the run (the limit is 3),
 so the parent records the child's result and finishes.
 
-    SIGILL_BASE_URL=... SIGILL_API_KEY=... SIGILL_CERTIFICATE_ID=... python examples/graph_agent.py
+    SIGILL_BASE_URL=... SIGILL_KEY=... SIGILL_CERTIFICATE_ID=... python examples/graph_agent.py
 """
 
 from __future__ import annotations

@@ -9,7 +9,7 @@ not strict or not a well-formed response; ``long`` first sends a ``FAKE_LONG``-b
 Environment: ``FAKE_PROTOCOL`` sets the protocol version it answers with; ``FAKE_GATE`` makes it stop reading after
 its first ``tools/list`` answer until that file exists; ``FAKE_LINGER`` keeps it running after stdin closes;
 ``FAKE_CHILD_PID`` makes it start a child process and write the child's pid there. At start it writes to stderr the
-names of the variables named ``SIGILL_API_KEY`` in any ASCII case that it received, and ``FAKE_MARK``.
+names of the variables named ``SIGILL_KEY`` or ``SIGILL_API_KEY`` in any ASCII case that it received, and ``FAKE_MARK``.
 """
 import json
 import os
@@ -22,7 +22,7 @@ def main() -> None:
     tools_text = open(sys.argv[1], encoding="utf-8").read().replace("\r", "").replace("\n", "")
     log = open(sys.argv[2], "ab") if len(sys.argv) > 2 else None
     out = sys.stdout.buffer
-    keys = [k for k in os.environ if k.isascii() and k.upper() == "SIGILL_API_KEY"]
+    keys = [k for k in os.environ if k.isascii() and k.upper() in ("SIGILL_KEY", "SIGILL_API_KEY")]
     sys.stderr.write(f"fake server ready\nenv:{','.join(keys)}\nmark:{os.environ.get('FAKE_MARK', '')}\n")
     sys.stderr.flush()
     if os.environ.get("FAKE_CHILD_PID"):

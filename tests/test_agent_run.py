@@ -44,6 +44,7 @@ from sigill_sdk import (
     ControlResult,
     SigillClient,
     SigillError,
+    SigillUnreachable,
     SignatureTimestampInfo,
     SignerCertificateInfo,
     bundle_fingerprint,
@@ -888,7 +889,7 @@ def test_a_transient_sealing_failure_is_repeated_with_the_same_key_and_the_chain
     assert sealer.requests[2] == sealer.requests[3] and sealer.keys[2] == sealer.keys[3]
     assert len({k for k in sealer.keys}) == len(sealer.keys) - 1  # one key per artifact, repeated once
     assert all(k and k.startswith("sigill-agent:") for k in sealer.keys)
-    assert no_retry_wait == [0.5]
+    assert len(no_retry_wait) == 1 and 0.25 <= no_retry_wait[0] <= 0.5
     assert verify_agent_run(run.to_bundle(), stub_verify).verdict == "run_finalized"
 
 
@@ -915,10 +916,10 @@ def test_repeats_give_up_after_a_bounded_wait_and_then_the_chain_breaks(no_retry
     assert verify_agent_run(run.to_bundle(), stub_verify).verdict == "run_open"
 
 
-def test_a_connection_that_keeps_failing_raises_its_own_error(no_retry_wait) -> None:
+def test_a_connection_that_keeps_failing_says_sigill_was_not_reached(no_retry_wait) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectTimeout("no route", request=request)
-    with pytest.raises(httpx.ConnectTimeout):
+    with pytest.raises(SigillUnreachable, match="ConnectTimeout"):
         _client(handler).sign_object_hashes("ab" * 32, [], CERT, idempotency_key="k")
     assert len(no_retry_wait) == 4
 
@@ -940,7 +941,7 @@ def test_a_refused_key_is_not_repeated(no_retry_wait) -> None:
     assert no_retry_wait == []
 
 
-def test_without_a_key_nothing_is_repeated(no_retry_wait) -> None:
+def test_without_a_key_the_client_makes_one_and_repeats_with_it(no_retry_wait) -> None:
     calls = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -948,7 +949,7 @@ def test_without_a_key_nothing_is_repeated(no_retry_wait) -> None:
         return httpx.Response(503, text="busy")
     with pytest.raises(SigillError):
         _client(handler).sign_object_hashes("ab" * 32, [], CERT)
-    assert calls == [None] and no_retry_wait == []
+    assert len(calls) == 5 and len(set(calls)) == 1 and calls[0]
 
 
 def test_required_timestamp_missing_fails_the_event() -> None:
