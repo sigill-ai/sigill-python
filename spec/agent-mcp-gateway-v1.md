@@ -523,11 +523,11 @@ file's directory; this includes a server's `command` when it is a relative path 
 
 The top-level object, `agent`, `timestampPolicy` and each server allow exactly the members
 listed; `configuration` allows only the four role names as keys; `env` allows any variable name
-except `SIGILL_API_KEY`, compared ignoring ASCII case. The gateway validates the whole file, the
+except `SIGILL_KEY` and `SIGILL_API_KEY`, compared ignoring ASCII case. The gateway validates the whole file, the
 control set included, before it starts a server; an invalid configuration exits with status 2.
 
 A server is started in the gateway's working directory, with the gateway's own environment minus
-every variable whose name is `SIGILL_API_KEY` ignoring ASCII case, plus its `env`.
+every variable whose name is `SIGILL_KEY` or `SIGILL_API_KEY` ignoring ASCII case, plus its `env`.
 
 ## 10. Command line
 
@@ -567,8 +567,10 @@ The output pins definitions; the owner of the control set adds `consequential`, 
 
 ## 11. Authentication and what leaves the machine
 
-The gateway authenticates to the Sigill platform with a tenant API key read from the environment
-variable `SIGILL_API_KEY`; there is no other way to pass it. OAuth sign-in is left to a later
+The gateway authenticates to the Sigill platform with the system's key (`sgk_…`), read from the
+environment variable `SIGILL_KEY`, which signs requests for access and is never sent (RFC 7523).
+Without one it reads a tenant API key from `SIGILL_API_KEY`, accepted until 31 January 2027. There is
+no other way to pass either. OAuth sign-in is left to a later
 version. The gateway calls the SDK's existing sealing and delivery and no other endpoint.
 
 What leaves the machine is what the SDK seals and delivers (Control Set v2 §8; common rules §5

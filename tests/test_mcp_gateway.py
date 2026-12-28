@@ -364,6 +364,7 @@ def test_a_server_with_another_protocol_version_fails_to_initialize(tmp_path: Pa
 @pytest.mark.parametrize("change", [
     {"baseUrl": "http://api.example"},
     {"servers": [{"name": "fake", "command": "x", "env": {"sigill_api_key": "k"}}]},
+    {"servers": [{"name": "fake", "command": "x", "env": {"Sigill_Key": "k"}}]},
     {"servers": [{"name": "a__b", "command": "x"}]},
     {"servers": [{"name": "a", "command": "x"}, {"name": "A", "command": "x"}]},
     {"callTimeoutSeconds": 0},
@@ -381,10 +382,12 @@ def test_an_invalid_configuration_exits_2(tmp_path: Path, change: dict) -> None:
 def test_command_line_exit_statuses(tmp_path: Path) -> None:
     assert _cli("--version").stdout.strip() == gw._version().encode()
     assert _cli("run", "--config", str(_config(tmp_path, baseUrl="http://api.example"))).returncode == 2
-    no_key = {k: v for k, v in os.environ.items() if k.upper() != "SIGILL_API_KEY"}
+    no_key = {k: v for k, v in os.environ.items() if k.upper() not in ("SIGILL_KEY", "SIGILL_API_KEY")}
     environment = {**no_key, "PYTHONPATH": str(REPO_ROOT / "src")}
-    done = subprocess.run([sys.executable, "-m", "sigill_sdk._mcp_gateway", "run", "--config",
-                           str(_config(tmp_path))], capture_output=True, env=environment, timeout=120)
+    command = [sys.executable, "-m", "sigill_sdk._mcp_gateway", "run", "--config", str(_config(tmp_path))]
+    wrong = subprocess.run(command, capture_output=True, env={**environment, "SIGILL_KEY": "x" * 64}, timeout=120)
+    assert wrong.returncode in (1, 2) and b"x" * 9 not in wrong.stderr
+    done = subprocess.run(command, capture_output=True, env=environment, timeout=120)
     assert done.returncode in (1, 2), done.stderr
     assert done.returncode == 2 or b"Cedar engine" in done.stderr
 
@@ -556,6 +559,7 @@ def test_server_lines_that_name_a_call_fail_it_at_once(session) -> None:  # noqa
 
 def test_the_api_key_never_reaches_a_server(session, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: ANN001
     monkeypatch.setenv("SIGILL_API_KEY", "secret-a")
+    monkeypatch.setenv("SIGILL_KEY", "secret-c")
     if os.name != "nt":
         monkeypatch.setenv("Sigill_Api_Key", "secret-b")
     s = session(server_env={"FAKE_MARK": "kept"})

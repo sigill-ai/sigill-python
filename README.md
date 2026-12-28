@@ -40,15 +40,69 @@ you already write: [JAdES for JSON and JSONL](#jades-sealing-for-json),
 pip install sigill-sdk
 ```
 
-Python 3.9+. The only runtime dependencies are `httpx`, `jcs` (the reference RFC 8785
-implementation), and `asn1crypto`.
+Python 3.9+. The runtime dependencies are `httpx`, `jcs` (the reference RFC 8785
+implementation), `asn1crypto` and `cryptography`.
+
+## Connecting your system
+
+1. At sigill.ai, open **Connections**, choose **Your own system**, give it a name and choose what it may do.
+2. You get a key that starts with `sgk_`. It is shown once. Put it where your system keeps its secrets, as the
+   environment variable `SIGILL_KEY`.
+3. `SigillClient()` finds it there. There is nothing to run or log in to.
+
+The key itself is never sent. The SDK uses it to sign a short request, and gets access for 15 minutes at a time, when
+your code first uses Sigill. Any number of containers can share one key. Disconnect the system under Connections and
+its access ends at once.
+
+`SigillClient(api_key="sigill_...")` with one of the older API keys works until 31 January 2027.
+
+## When Sigill cannot be reached
+
+Your system should not go down because Sigill does.
+
+- **Making the client calls nobody**, so your program starts whether or not Sigill answers. To know at startup, ask:
+
+  ```python
+  check = client.check_connection()   # never raises, and takes about ten seconds at the most
+  if not check:
+      print(check.problem, "- try later" if check.try_later else "- someone has to fix this")
+  ```
+
+  It also writes a warning to the `sigill_sdk` log.
+- **Access is renewed early**, after 10 of its 15 minutes. If that fails, the SDK carries on with what it has and tries
+  again.
+- **A call is tried up to five times** when there is no answer, or 408, 429, 500, 502, 503 or 504, with growing pauses
+  and within the client's `timeout` (30 seconds in all, unless you set it: `SigillClient(timeout=5)`). Every try
+  carries the same `Idempotency-Key`, so however often it is sent, one proof is made and one is counted.
+- **Then it raises, and the two kinds are told apart:**
+
+  | Error | Means | Do |
+  |---|---|---|
+  | `SigillUnreachable` | no answer, or busy (`SigillBusy` has the `response`) | carry on, make the proof later |
+  | `SigillKeyRefused` | the key is wrong, was disconnected, or may not do this | have an owner look under Connections |
+
+  Both are `SigillError`s. So that code written before 0.21 keeps working, `SigillUnreachable` is also an
+  `httpx.TransportError`, and `SigillBusy` and a refused API key are also `httpx.HTTPStatusError`. It is no longer an
+  `httpx.TimeoutException`: if you catch that one, change it.
+
+No proof is ever reported that was not made. If your work can go on without one, keep the hash or the envelope and
+make the proof later; the time it proves is then the later one:
+
+```python
+from sigill_sdk import SigillUnreachable
+
+try:
+    sealed = client.seal(envelope, external_payloads=payloads)
+except SigillUnreachable:
+    save_for_later(envelope, payloads)   # yours: a table, a queue, a file
+```
 
 ## 30-second example
 
 ```python
 from sigill_sdk import SigillClient, EnvelopeBuilder
 
-client = SigillClient(api_key="sigill_...")  # from Settings → API Keys at sigill.ai
+client = SigillClient()  # reads your system's key from SIGILL_KEY, see "Connecting your system"
 
 envelope = (
     EnvelopeBuilder()
@@ -138,7 +192,7 @@ particular document was sealed by a named Sigill certificate at a specific momen
 ```python
 from sigill_sdk import SigillClient
 
-client = SigillClient(api_key="sigill_...")
+client = SigillClient()
 
 # Obtain a certificate ID from the Sigill dashboard (Settings → Certificates).
 CERT_ID = "5f498b84-65e2-404c-8791-65d70e3f385b"
@@ -795,7 +849,7 @@ rules as `observed`, and if it cannot load or validate at the start, `start_agen
 its `PolicyEngineError` before anything is sealed.
 
 Examples (scripted agents, no model calls) in [`examples/`](examples/), with their
-[control set](examples/control-set.json); each reads `SIGILL_API_KEY`,
+[control set](examples/control-set.json); each reads `SIGILL_KEY`,
 `SIGILL_CERTIFICATE_ID`, `SIGILL_BASE_URL` (default: the SDK's default endpoint) and
 `SIGILL_CA_BUNDLE` (for a private CA), and prints its run and verification:
 
@@ -911,8 +965,9 @@ The configuration (`gateway.json`; relative paths are relative to its directory)
 
 Also accepted: `baseUrl` (https; http only to a loopback host), `activity` (default
 `mcp-session`), `timestampPolicy`, `qualified` and `disclosePolicy` — spec §9. The control set
-must be a [Control Set v2](spec/agent-policy-control-set-v2.md) document. The API key is read
-from `SIGILL_API_KEY` only, and is never passed to the servers.
+must be a [Control Set v2](spec/agent-policy-control-set-v2.md) document. The key is read
+from `SIGILL_KEY` (or, until 31 January 2027, an API key from `SIGILL_API_KEY`) and is never
+passed to the servers.
 
 A server's `command` with a `/` (or on Windows a `\`) is a path, relative to the configuration's
 directory. A bare name is looked up in the absolute directories of `PATH` only, never in the
@@ -939,7 +994,7 @@ Then point the agent's MCP client at the gateway, for example:
 ```json
 { "mcpServers": { "sigill": { "command": "sigill-mcp-gateway",
     "args": ["run", "--config", "/path/to/gateway.json"],
-    "env": { "SIGILL_API_KEY": "<tenant API key>" } } } }
+    "env": { "SIGILL_KEY": "sgk_..." } } } }
 ```
 
 The run starts at the first tool call and ends when the client closes the gateway's stdin
@@ -1115,6 +1170,8 @@ doesn't. When verifying, an audit UI wants every problem at once, not just the f
 
 | When | Surface | Spec §7 kind |
 |---|---|---|
+| any call — Sigill did not answer in time, or was busy | `SigillUnreachable` | — |
+| any call — the key is wrong, disconnected, or may not do this | `SigillKeyRefused` | — |
 | `seal()` — every TSA Sigill tried failed | `TimestampUnavailable` (with `failures: list`) | `timestamp_unavailable` |
 | `seal()` — caller pre-declared a hash that doesn't match supplied bytes | `HashMismatch` | `hash_mismatch` |
 | `seal()` — input contains values JCS rejects (NaN, Infinity) | `CanonicalizationFailed` | `canonicalization_failed` |
@@ -1177,7 +1234,7 @@ Available slugs and their properties: see [Sigill's TSA documentation](https://s
 the underlying HTTP connection pool is closed when you're done:
 
 ```python
-with SigillClient(api_key="...") as client:
+with SigillClient() as client:
     sealed = client.seal(envelope)
 ```
 

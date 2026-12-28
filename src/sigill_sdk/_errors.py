@@ -13,6 +13,8 @@ verify() (so callers can collect a complete report rather than failing fast).
 """
 from __future__ import annotations
 
+import httpx
+
 
 class SigillError(Exception):
     """Base class for all Sigill SDK errors."""
@@ -84,3 +86,37 @@ class TimestampUnavailable(SigillError):
         super().__init__(message)
         self.failures = failures or []
         self.attempts = attempts
+
+
+class SigillUnreachable(SigillError, httpx.TransportError):
+    """Sigill did not answer, or was busy, for as long as the call was allowed to try. Try later.
+
+    No proof is returned that was not made. Sigill may still have made one whose answer was lost: making it again
+    later is safe, and gives a second one with a later time.
+    """
+
+    def __init__(self, message: str, *, request: httpx.Request | None = None) -> None:
+        Exception.__init__(self, message)
+        self._request = request
+
+
+class SigillBusy(SigillUnreachable, httpx.HTTPStatusError):
+    """The same, when something did answer: 408, 429, 500, 502, 503 or 504. ``response`` is that answer."""
+
+    def __init__(self, message: str, response: httpx.Response) -> None:
+        SigillUnreachable.__init__(self, message, request=response.request)
+        self.response = response
+
+
+class SigillKeyRefused(SigillError):
+    """Sigill answered, and does not take the key: it is wrong, was disconnected, or may not do this. Trying again
+    does not help. An owner of the organisation puts it right under Connections."""
+
+
+class ApiKeyRefused(SigillKeyRefused, httpx.HTTPStatusError):
+    """The same for an API key, which came as httpx's own error before there were system keys."""
+
+    def __init__(self, response: httpx.Response) -> None:
+        Exception.__init__(self, "Sigill does not take this API key (401).")
+        self._request = response.request
+        self.response = response

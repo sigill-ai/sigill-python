@@ -3,7 +3,7 @@
 The scripted "agent" wants to delete a file. The policy denies fs.delete; every retry is a new call with a new use
 id, and the third denial halts the run (haltAfterDenials: 3). The tool body never runs.
 
-    SIGILL_BASE_URL=... SIGILL_API_KEY=... SIGILL_CERTIFICATE_ID=... python examples/loop_until_halted.py
+    SIGILL_BASE_URL=... SIGILL_KEY=... SIGILL_CERTIFICATE_ID=... python examples/loop_until_halted.py
 """
 
 from __future__ import annotations

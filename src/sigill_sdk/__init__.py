@@ -7,7 +7,7 @@ Quick start:
 
     from sigill_sdk import SigillClient, EnvelopeBuilder
 
-    client = SigillClient(api_key="...")
+    client = SigillClient()  # reads the system's key from SIGILL_KEY
 
     envelope = (
         EnvelopeBuilder()
@@ -57,9 +57,13 @@ from sigill_sdk._errors import (
     HashMismatch,
     InvalidProof,
     PdfUnsupported,
+    SigillBusy,
+    SigillKeyRefused,
+    SigillUnreachable,
     TimestampUnavailable,
     InlineContentWarning,
 )
+from sigill_sdk._connection import ConnectionCheck
 from sigill_sdk._canonical import canonicalize, compute_envelope_hash
 from sigill_sdk._evidence_v2 import (
     EvidenceV2Artifact,
@@ -192,7 +196,11 @@ __all__ = [
     "PqcVerifyInfo",
     "VerificationIssue",
     "VerificationIssueKind",
+    "ConnectionCheck",
+    "SigillBusy",
     "SigillError",
+    "SigillKeyRefused",
+    "SigillUnreachable",
     "CanonicalizationFailed",
     "HashMismatch",
     "InvalidProof",
