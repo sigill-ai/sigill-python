@@ -239,7 +239,7 @@ def test_a_packed_answer_is_unpacked_and_an_endless_one_is_cut() -> None:
         return SigillClient(KEY, http_client=httpx.Client(transport=httpx.MockTransport(handler), base_url=BASE, timeout=0.3))
 
     packed = gzip.compress(b"proof")
-    assert _seal(answer(iter([packed[:9], packed[9:]]))) == b"proof"
+    assert _seal(answer([packed[:9], packed[9:]])) == b"proof"
 
     def nothing():  # noqa: ANN202 — valid gzip that never yields a byte
         yield packed[:10]
@@ -251,7 +251,7 @@ def test_a_packed_answer_is_unpacked_and_an_endless_one_is_cut() -> None:
         _seal(answer(nothing()))
     assert time.monotonic() - began < 3
     with pytest.raises(SigillUnreachable):
-        _seal(answer(iter([b"not gzip"])))
+        _seal(answer([b"not gzip"]))  # a list, so that every try gets the same answer
 
 
 def test_a_renewal_that_hangs_leaves_time_for_the_call(sigill, clock) -> None:
