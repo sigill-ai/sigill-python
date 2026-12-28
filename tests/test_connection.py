@@ -335,3 +335,10 @@ def test_the_check_at_startup_never_raises(sigill, caplog) -> None:
 
 def test_importing_the_sdk_needs_no_extra() -> None:
     subprocess.run([sys.executable, "-c", "import sigill_sdk"], check=True, timeout=60)
+
+
+def test_an_api_key_still_works_and_says_when_it_stops(caplog) -> None:
+    for key, told in (("old-key", True), ("eyJ.login.token", False), (KEY, False)):
+        caplog.clear()
+        SigillClient(key)
+        assert ("31 January 2027" in caplog.text) is told and key not in caplog.text

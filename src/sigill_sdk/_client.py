@@ -8,6 +8,7 @@ from __future__ import annotations
 import base64
 import copy
 import json
+import logging
 import re
 import time
 import uuid
@@ -332,6 +333,9 @@ class SigillClient:
         self._base_url = base_url.rstrip("/")
         key = key_from(api_key, http_client)
         system = SystemKey(key) if key is not None and is_system_key(key) else None
+        if key is not None and system is None and not key.startswith("eyJ"):  # a login token is no API key
+            logging.getLogger("sigill_sdk").warning("Sigill: API keys stop after 31 January 2027. Connect this system under Connections at "
+                         "sigill.ai and use its own key instead.")
         http = http_client or httpx.Client(
             base_url=self._base_url,
             headers={} if system else {"Authorization": f"Bearer {key}"},
