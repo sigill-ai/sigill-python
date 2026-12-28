@@ -65,17 +65,17 @@ def _send_by(http: httpx.Client, request: httpx.Request, deadline: float | None,
         waits = request.extensions.get("timeout") or dict.fromkeys(("connect", "read", "write", "pool"))
         request.extensions["timeout"] = {k: left if v is None else min(v, left) for k, v in waits.items()}
     resp = http.send(request, stream=True, **kwargs)
+    if resp.is_stream_consumed:  # a transport that hands over whole answers
+        return resp
     try:
         body = bytearray()
-        for chunk in resp.iter_bytes():
+        for chunk in resp.iter_raw():  # as it arrives: unpacked, a stream that says nothing would never come by here
             body += chunk
             if deadline is not None and time.monotonic() > deadline:
                 raise httpx.ReadTimeout("the answer took too long", request=request)
     finally:
         resp.close()
-    # Read and decoded: the headers that say how it was sent no longer apply.
-    headers = [(k, v) for k, v in resp.headers.multi_items()
-               if k.lower() not in ("content-encoding", "content-length", "transfer-encoding")]
+    headers = [(k, v) for k, v in resp.headers.multi_items() if k.lower() != "transfer-encoding"]
     return httpx.Response(resp.status_code, headers=headers, content=bytes(body), request=resp.request)
 
 
@@ -183,7 +183,7 @@ class _Access:
         request.headers.pop("Authorization", None)
         try:
             resp = _send_by(self._http, request, deadline, auth=None, follow_redirects=False)
-        except httpx.TransportError as e:
+        except (httpx.TransportError, httpx.DecodingError) as e:
             raise SigillUnreachable(f"Sigill could not be reached ({type(e).__name__}).", request=request) from e
         answer = _json(resp)
         if resp.status_code == 200 and isinstance(answer.get("access_token"), str):
@@ -252,7 +252,7 @@ class Connection:
                 resp = _send_by(self._http, request, deadline)
             except SigillUnreachable as e:
                 error = e
-            except httpx.TransportError as e:
+            except (httpx.TransportError, httpx.DecodingError) as e:
                 error = SigillUnreachable(f"Sigill could not be reached ({type(e).__name__}).", request=request)
                 error.__cause__ = e
             if resp is not None:

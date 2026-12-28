@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import gzip
 import json
 import logging
 import subprocess
@@ -227,6 +228,30 @@ def test_an_answer_that_trickles_in_is_cut() -> None:
         with pytest.raises(SigillUnreachable):
             _seal(client)
         assert time.monotonic() - began < 3
+
+
+def test_a_packed_answer_is_unpacked_and_an_endless_one_is_cut() -> None:
+    def answer(body: object) -> SigillClient:
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.path == "/oauth/token":
+                return httpx.Response(200, json={"access_token": "a", "expires_in": 900})
+            return httpx.Response(200, headers={"Content-Encoding": "gzip"}, content=body)
+        return SigillClient(KEY, http_client=httpx.Client(transport=httpx.MockTransport(handler), base_url=BASE, timeout=0.3))
+
+    packed = gzip.compress(b"proof")
+    assert _seal(answer(iter([packed[:9], packed[9:]]))) == b"proof"
+
+    def nothing():  # noqa: ANN202 — valid gzip that never yields a byte
+        yield packed[:10]
+        while True:
+            time.sleep(0.01)
+            yield b"\x00\x00\x00\xff\xff"  # an empty stored block
+    began = time.monotonic()
+    with pytest.raises(SigillUnreachable):
+        _seal(answer(nothing()))
+    assert time.monotonic() - began < 3
+    with pytest.raises(SigillUnreachable):
+        _seal(answer(iter([b"not gzip"])))
 
 
 def test_a_renewal_that_hangs_leaves_time_for_the_call(sigill, clock) -> None:
