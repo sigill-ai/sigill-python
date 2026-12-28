@@ -25,7 +25,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 
-from sigill_sdk._errors import SigillBusy, SigillKeyRefused, SigillUnreachable
+from sigill_sdk._errors import ApiKeyRefused, SigillBusy, SigillKeyRefused, SigillUnreachable
 
 KEY_VARIABLE = "SIGILL_KEY"
 KEY_PREFIX = "sgk_"
@@ -34,7 +34,7 @@ _log = logging.getLogger("sigill_sdk")
 # Growing pauses between attempts, spread out so that many containers do not come back at the same moment.
 RETRY_DELAYS = (0.5, 1.0, 2.0, 4.0)
 RETRY_BUDGET = 10.0
-_BUSY = (429, 502, 503, 504)
+_BUSY = (408, 429, 500, 502, 503, 504)
 
 
 def _b64(data: bytes) -> str:
@@ -42,9 +42,7 @@ def _b64(data: bytes) -> str:
 
 
 def retryable(resp: httpx.Response) -> bool:
-    if resp.status_code in (408, 500) or resp.status_code in _BUSY:
-        return True
-    return resp.status_code == 409 and _json(resp).get("code") == "idempotency_in_progress"
+    return resp.status_code in _BUSY or resp.status_code == 409 and _json(resp).get("code") == "idempotency_in_progress"
 
 
 def _json(resp: httpx.Response) -> dict:
@@ -53,6 +51,32 @@ def _json(resp: httpx.Response) -> dict:
     except ValueError:
         return {}
     return data if isinstance(data, dict) else {}
+
+
+def _left(deadline: float | None) -> float | None:
+    return None if deadline is None else max(deadline - time.monotonic(), 0.001)
+
+
+def _send_by(http: httpx.Client, request: httpx.Request, deadline: float | None, **kwargs: Any) -> httpx.Response:
+    """Sends, and reads the whole answer by ``deadline``. httpx limits each wait for the server and not all of them
+    together, so an answer that trickles in is cut here: at the deadline, plus at most one such wait."""
+    left = _left(deadline)
+    if left is not None:
+        waits = request.extensions.get("timeout") or dict.fromkeys(("connect", "read", "write", "pool"))
+        request.extensions["timeout"] = {k: left if v is None else min(v, left) for k, v in waits.items()}
+    resp = http.send(request, stream=True, **kwargs)
+    try:
+        body = bytearray()
+        for chunk in resp.iter_bytes():
+            body += chunk
+            if deadline is not None and time.monotonic() > deadline:
+                raise httpx.ReadTimeout("the answer took too long", request=request)
+    finally:
+        resp.close()
+    # Read and decoded: the headers that say how it was sent no longer apply.
+    headers = [(k, v) for k, v in resp.headers.multi_items()
+               if k.lower() not in ("content-encoding", "content-length", "transfer-encoding")]
+    return httpx.Response(resp.status_code, headers=headers, content=bytes(body), request=resp.request)
 
 
 def _retry_after(resp: httpx.Response | None) -> float | None:
@@ -118,16 +142,17 @@ class _Access:
         self._renew_at = self._ends_at = 0.0
         self.may: tuple[str, ...] = ()
 
-    def token(self, timeout: float | None) -> str:
+    def token(self, deadline: float | None) -> str:
         now = time.monotonic()
         token = self._token
         if token is not None and now < self._renew_at:
             return token
         if token is not None and now < self._ends_at:
-            # Still good. One thread renews it; when that fails the work goes on, and it is tried again in a while.
+            # Still good. One thread renews it; when that fails the work goes on, and it is tried again in a while. It gets
+            # a part of the time only, so that the call it is for can still be made.
             if self._lock.acquire(blocking=False):
                 try:
-                    return self._fetch(min(timeout, 5.0) if timeout is not None else 5.0)
+                    return self._fetch(now + (5.0 if deadline is None else min(5.0, max(deadline - now, 0.0) / 3)))
                 except SigillUnreachable as e:
                     self._renew_at = min(now + 30, self._ends_at)
                     _log.warning("Sigill: access was not renewed, and is good for %d more seconds: %s",
@@ -135,29 +160,29 @@ class _Access:
                 finally:
                     self._lock.release()
             return token
-        if not self._lock.acquire(timeout=-1 if timeout is None else max(timeout, 0.0)):
+        if not self._lock.acquire(timeout=-1 if deadline is None else max(deadline - now, 0.0)):
             raise SigillUnreachable("Sigill did not answer in time.")
         try:
             # Another thread may have got it while this one waited.
-            return self._token if self._token is not None and time.monotonic() < self._renew_at else self._fetch(timeout)
+            return self._token if self._token is not None and time.monotonic() < self._renew_at else self._fetch(deadline)
         finally:
             self._lock.release()
 
     def forget(self, token: str | None = None) -> None:
-        with self._lock:
-            if token is None or self._token == token:
-                self._token = None
+        # No lock: a thread that is asking for access holds it for as long as that takes.
+        if token is None or self._token == token:
+            self._renew_at = self._ends_at = 0.0
 
-    def _fetch(self, timeout: float | None) -> str:
+    def _fetch(self, deadline: float | None) -> str:
         asked = time.monotonic()
         # Built by hand: whatever the client sends by default (an old API key, say) does not belong here.
-        request = self._http.build_request("POST", "/oauth/token", timeout=timeout, data={
+        request = self._http.build_request("POST", "/oauth/token", data={
             "grant_type": "client_credentials",
             "client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
             "client_assertion": self._key.signed_request(self._audience)})
         request.headers.pop("Authorization", None)
         try:
-            resp = self._http.send(request, auth=None, follow_redirects=False)
+            resp = _send_by(self._http, request, deadline, auth=None, follow_redirects=False)
         except httpx.TransportError as e:
             raise SigillUnreachable(f"Sigill could not be reached ({type(e).__name__}).", request=request) from e
         answer = _json(resp)
@@ -203,7 +228,7 @@ class Connection:
     def stream(self, method: str, path: str, *, timeout: float, headers: dict, **kwargs: Any) -> Any:
         """One attempt: whoever streams has a deadline and a way of trying again of its own."""
         if self._access is not None:
-            headers = {**headers, "Authorization": f"Bearer {self._access.token(timeout)}"}
+            headers = {**headers, "Authorization": f"Bearer {self._access.token(time.monotonic() + timeout)}"}
         return self._http.stream(method, path, timeout=timeout, headers=headers, **kwargs)
 
     def _send(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
@@ -214,30 +239,33 @@ class Connection:
             request.headers.setdefault("Idempotency-Key", secrets.token_hex(16))
         allowed = request.extensions.get("timeout") or {}
         limit = max((v for v in allowed.values() if v is not None), default=None)
-        started, renewed = time.monotonic(), False
-        attempt, waited = 0, 0.0
+        deadline = None if limit is None else time.monotonic() + limit
+        renewed, attempt, waited = False, 0, 0.0
         while True:
-            left = None if limit is None else max(limit - (time.monotonic() - started), 0.001)
             resp: httpx.Response | None = None
             error: Exception | None = None
             try:
                 if self._access is not None:
-                    token = self._access.token(left)
+                    token = self._access.token(deadline)
                     request.headers["Authorization"] = f"Bearer {token}"
-                if left is not None:
-                    request.extensions["timeout"] = {k: v if v is None else min(v, left) for k, v in allowed.items()}
-                resp = self._http.send(request)
+                request.extensions["timeout"] = dict(allowed)
+                resp = _send_by(self._http, request, deadline)
             except SigillUnreachable as e:
                 error = e
             except httpx.TransportError as e:
                 error = SigillUnreachable(f"Sigill could not be reached ({type(e).__name__}).", request=request)
                 error.__cause__ = e
             if resp is not None:
-                if self._access is not None and resp.status_code == 401:
+                if resp.status_code == 401:
+                    if self._access is None:
+                        raise ApiKeyRefused(resp)
                     if renewed:
                         raise SigillKeyRefused("Sigill does not take this key any more. Was the system disconnected?")
+                    if attempt == len(RETRY_DELAYS):
+                        raise SigillBusy("Sigill did not let the call in, and it was the last try.", resp)
                     # Not done, since nobody was let in: ask for new access, once. A key that was disconnected is told so there.
                     renewed = True
+                    attempt += 1
                     self._access.forget(token)
                     continue
                 if self._access is not None and resp.status_code == 403 and _json(resp).get("code") == "system_may_not":
@@ -247,8 +275,7 @@ class Connection:
             pause = _retry_after(resp if resp is not None else getattr(error, "response", None))
             if pause is None and attempt < len(RETRY_DELAYS):
                 pause = RETRY_DELAYS[attempt] * random.uniform(0.5, 1.0)
-            left = None if limit is None else limit - (time.monotonic() - started)
-            if attempt == len(RETRY_DELAYS) or waited >= RETRY_BUDGET or left is not None and left <= pause:
+            if attempt == len(RETRY_DELAYS) or waited >= RETRY_BUDGET or deadline is not None and deadline - time.monotonic() <= pause:
                 if error is not None:
                     raise error
                 # A 502 with a body is an answer: every timestamp service failed. The caller tells.
@@ -263,9 +290,9 @@ class Connection:
     def check(self) -> ConnectionCheck:
         try:
             if self._access is not None:
-                self._access.token(5.0)
+                self._access.token(time.monotonic() + 5.0)
                 return ConnectionCheck(True, may=self._access.may)
-            resp = self._http.get("/seal/certificates", timeout=5.0)
+            resp = _send_by(self._http, self._http.build_request("GET", "/seal/certificates"), time.monotonic() + 5.0)
             if resp.status_code in (401, 403):
                 return self._not(ConnectionCheck(False, "Sigill does not take this API key."))
             if resp.status_code != 200:
@@ -283,10 +310,16 @@ class Connection:
         return found
 
 
+def is_system_key(key: str) -> bool:
+    """Also when something was pasted along with it (a quote mark, the variable's name): that is told as not a whole key,
+    and never sent as if it were an API key."""
+    return KEY_PREFIX in key and not key.startswith("eyJ")  # a login token, which may have those letters by chance
+
+
 def key_from(api_key: str | None, http_client: httpx.Client | None) -> str | None:
     """What to sign in with: what was given, else SIGILL_KEY. A client that brings its own Authorization keeps it."""
     if api_key is not None:
-        return api_key
+        return api_key.strip()
     if http_client is not None and "Authorization" in http_client.headers:
         return None
     key = os.environ.get(KEY_VARIABLE, "").strip()

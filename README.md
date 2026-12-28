@@ -81,8 +81,9 @@ Your system should not go down because Sigill does.
   | `SigillUnreachable` | no answer, or busy (`SigillBusy` has the `response`) | carry on, make the proof later |
   | `SigillKeyRefused` | the key is wrong, was disconnected, or may not do this | have an owner look under Connections |
 
-  Both are `SigillError`s. `SigillUnreachable` is also an `httpx.TransportError`, and `SigillBusy` an
-  `httpx.HTTPStatusError`.
+  Both are `SigillError`s. So that code written before 0.21 keeps working, `SigillUnreachable` is also an
+  `httpx.TransportError`, and `SigillBusy` and a refused API key are also `httpx.HTTPStatusError`. It is no longer an
+  `httpx.TimeoutException`: if you catch that one, change it.
 
 No proof is ever reported that was not made. If your work can go on without one, keep the hash or the envelope and
 make the proof later; the time it proves is then the later one:

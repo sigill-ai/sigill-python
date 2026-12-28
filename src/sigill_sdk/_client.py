@@ -50,7 +50,7 @@ from sigill_sdk._references import (
     pqc_pars_mismatch,
     strict_signed_pars,
 )
-from sigill_sdk._connection import KEY_PREFIX, Connection, ConnectionCheck, SystemKey, key_from
+from sigill_sdk._connection import Connection, ConnectionCheck, SystemKey, is_system_key, key_from
 from sigill_sdk._errors import (
     HashMismatch,
     InvalidProof,
@@ -331,7 +331,7 @@ class SigillClient:
     ) -> None:
         self._base_url = base_url.rstrip("/")
         key = key_from(api_key, http_client)
-        system = SystemKey(key) if key is not None and key.startswith(KEY_PREFIX) else None
+        system = SystemKey(key) if key is not None and is_system_key(key) else None
         http = http_client or httpx.Client(
             base_url=self._base_url,
             headers={} if system else {"Authorization": f"Bearer {key}"},

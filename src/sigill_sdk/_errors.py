@@ -101,7 +101,7 @@ class SigillUnreachable(SigillError, httpx.TransportError):
 
 
 class SigillBusy(SigillUnreachable, httpx.HTTPStatusError):
-    """The same, when something did answer: 429, 502, 503 or 504. ``response`` is that answer."""
+    """The same, when something did answer: 408, 429, 500, 502, 503 or 504. ``response`` is that answer."""
 
     def __init__(self, message: str, response: httpx.Response) -> None:
         SigillUnreachable.__init__(self, message, request=response.request)
@@ -111,3 +111,12 @@ class SigillBusy(SigillUnreachable, httpx.HTTPStatusError):
 class SigillKeyRefused(SigillError):
     """Sigill answered, and does not take the key: it is wrong, was disconnected, or may not do this. Trying again
     does not help. An owner of the organisation puts it right under Connections."""
+
+
+class ApiKeyRefused(SigillKeyRefused, httpx.HTTPStatusError):
+    """The same for an API key, which came as httpx's own error before there were system keys."""
+
+    def __init__(self, response: httpx.Response) -> None:
+        Exception.__init__(self, "Sigill does not take this API key (401).")
+        self._request = response.request
+        self.response = response

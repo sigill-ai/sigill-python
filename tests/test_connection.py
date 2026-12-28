@@ -112,12 +112,13 @@ def test_the_key_signs_a_short_request_and_is_never_sent(sigill, clock) -> None:
 def test_the_key_is_read_from_the_environment(sigill, monkeypatch) -> None:
     monkeypatch.setenv("SIGILL_KEY", f" {KEY}\n")
     assert _seal(_client(sigill, None)) == b"proof"
+    assert _seal(_client(sigill, f" {KEY} ")) == b"proof" and len(sigill.asked) == 2
     monkeypatch.delenv("SIGILL_KEY")
     with pytest.raises(ValueError, match="SIGILL_KEY"):
         SigillClient()
 
 
-@pytest.mark.parametrize("bad", [KEY[:-3], KEY + "AAAA", "sgk_", KEY[:-1] + "!", "sgk_" + "A" * 64])
+@pytest.mark.parametrize("bad", [KEY[:-3], KEY + "AAAA", "sgk_", KEY[:-1] + "!", "sgk_" + "A" * 64, f'"{KEY}"', f"SIGILL_KEY={KEY}"])
 def test_half_a_key_is_told_at_once_and_not_repeated_in_the_message(bad: str) -> None:
     with pytest.raises(ValueError) as e:
         SigillClient(bad)
@@ -182,7 +183,7 @@ def test_every_new_try_for_access_is_signed_anew(sigill, clock) -> None:
     assert len({f["client_assertion"] for f in sigill.asked}) == 3
 
 
-@pytest.mark.parametrize("failure", [httpx.ConnectError("down"), httpx.ReadTimeout("slow"), 429, 502, 503, 504])
+@pytest.mark.parametrize("failure", [httpx.ConnectError("down"), httpx.ReadTimeout("slow"), 408, 429, 500, 502, 503, 504])
 def test_it_gives_up_in_time_with_one_error(sigill, clock, failure) -> None:
     sigill.script = [failure] * 20
     began = clock[0]
@@ -202,6 +203,54 @@ def test_the_callers_own_limit_holds_for_all_attempts_together(sigill, clock) ->
     with pytest.raises(SigillUnreachable):
         _seal(SigillClient(KEY, http_client=http))
     assert clock[0] - began <= 2
+
+
+def test_renewed_access_counts_as_one_of_the_five_tries(sigill, clock) -> None:
+    sigill.script = [503, 503, 503, 503, 401]
+    with pytest.raises(SigillUnreachable):
+        _seal(_client(sigill))
+    assert len(sigill.calls) == 5
+
+
+def test_an_answer_that_trickles_in_is_cut() -> None:
+    def drip():  # noqa: ANN202
+        while True:
+            time.sleep(0.02)
+            yield b" "
+    for slow in ("/oauth/token", "/seal/sign-hash"):
+        def handler(request: httpx.Request, slow: str = slow) -> httpx.Response:
+            if request.url.path == slow:
+                return httpx.Response(200, content=drip())
+            return httpx.Response(200, json={"access_token": "a", "expires_in": 900})
+        client = SigillClient(KEY, http_client=httpx.Client(transport=httpx.MockTransport(handler), base_url=BASE, timeout=0.3))
+        began = time.monotonic()
+        with pytest.raises(SigillUnreachable):
+            _seal(client)
+        assert time.monotonic() - began < 3
+
+
+def test_a_renewal_that_hangs_leaves_time_for_the_call(sigill, clock) -> None:
+    client = _client(sigill)
+    _seal(client)
+    clock[0] += 660
+
+    class Hangs(httpx.MockTransport):
+        def handle_request(self, request: httpx.Request) -> httpx.Response:
+            if request.url.path == "/oauth/token":
+                clock[0] += request.extensions["timeout"]["read"]
+                raise httpx.ReadTimeout("slow")
+            return super().handle_request(request)
+    client._http._http._transport = Hangs(sigill)
+    began = clock[0]
+    assert _seal(client) == b"proof" and clock[0] - began <= 5
+
+
+def test_a_wrong_api_key_is_refused_and_still_an_httpx_error(sigill) -> None:
+    http = httpx.Client(transport=httpx.MockTransport(sigill), base_url=BASE, headers={"Authorization": "Bearer sigill_x"})
+    with pytest.raises(SigillKeyRefused) as e:
+        _seal(SigillClient("sigill_x", http_client=http))
+    assert isinstance(e.value, httpx.HTTPStatusError) and e.value.response.status_code == 401
+    assert len(sigill.calls) == 1
 
 
 def test_retry_after_is_followed(sigill, clock) -> None:
