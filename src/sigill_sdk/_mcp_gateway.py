@@ -36,7 +36,7 @@ from sigill_sdk._agent_run import AgentRun
 from sigill_sdk._agent_types import AgentConfiguration, AgentDefinition, AgentTimestampPolicy
 from sigill_sdk._canonical import canonicalize
 from sigill_sdk._client import DEFAULT_BASE_URL, SigillClient
-from sigill_sdk._connection import is_system_key
+from sigill_sdk._connection import SystemKey
 
 NAME = "sigill-mcp-gateway"
 PROTOCOL_VERSION = "2025-06-18"
@@ -1231,9 +1231,12 @@ def main(argv: Optional[list[str]] = None) -> int:
         _say(f"cannot validate the configuration ({type(e).__name__})")
         return 1
     key = os.environ.get(KEY_VARIABLE)
-    if key and not is_system_key(key):  # never sent as if it were an API key
-        _say(f"{KEY_VARIABLE} is not a whole key from Sigill")
-        return 2
+    if key:
+        try:
+            SystemKey(key)  # never sent as if it were an API key
+        except ValueError as e:
+            _say(str(e))
+            return 2
     key = key or os.environ.get(API_KEY_VARIABLE)
     if not key:
         _say(f"the key is missing: set {KEY_VARIABLE}")
