@@ -325,4 +325,5 @@ def key_from(api_key: str | None, http_client: httpx.Client | None) -> str | Non
     key = os.environ.get(KEY_VARIABLE, "").strip()
     if not key:
         raise ValueError(f"No key. Connect your system under Connections at sigill.ai and set {KEY_VARIABLE}.")
+    SystemKey(key)  # raises unless it is one: what is in SIGILL_KEY is never sent as if it were an API key
     return key

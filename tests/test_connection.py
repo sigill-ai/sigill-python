@@ -114,6 +114,10 @@ def test_the_key_is_read_from_the_environment(sigill, monkeypatch) -> None:
     monkeypatch.setenv("SIGILL_KEY", f" {KEY}\n")
     assert _seal(_client(sigill, None)) == b"proof"
     assert _seal(_client(sigill, f" {KEY} ")) == b"proof" and len(sigill.asked) == 2
+    for bad in (KEY[4:], "sigill_x"):  # never sent as if it were an API key
+        monkeypatch.setenv("SIGILL_KEY", bad)
+        with pytest.raises(ValueError, match="not a whole key"):
+            SigillClient()
     monkeypatch.delenv("SIGILL_KEY")
     with pytest.raises(ValueError, match="SIGILL_KEY"):
         SigillClient()

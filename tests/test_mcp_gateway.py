@@ -384,8 +384,10 @@ def test_command_line_exit_statuses(tmp_path: Path) -> None:
     assert _cli("run", "--config", str(_config(tmp_path, baseUrl="http://api.example"))).returncode == 2
     no_key = {k: v for k, v in os.environ.items() if k.upper() not in ("SIGILL_KEY", "SIGILL_API_KEY")}
     environment = {**no_key, "PYTHONPATH": str(REPO_ROOT / "src")}
-    done = subprocess.run([sys.executable, "-m", "sigill_sdk._mcp_gateway", "run", "--config",
-                           str(_config(tmp_path))], capture_output=True, env=environment, timeout=120)
+    command = [sys.executable, "-m", "sigill_sdk._mcp_gateway", "run", "--config", str(_config(tmp_path))]
+    wrong = subprocess.run(command, capture_output=True, env={**environment, "SIGILL_KEY": "x" * 64}, timeout=120)
+    assert wrong.returncode in (1, 2) and b"x" * 9 not in wrong.stderr
+    done = subprocess.run(command, capture_output=True, env=environment, timeout=120)
     assert done.returncode in (1, 2), done.stderr
     assert done.returncode == 2 or b"Cedar engine" in done.stderr
 
