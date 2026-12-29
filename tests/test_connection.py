@@ -18,7 +18,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 
 from sigill_sdk import SigillBusy, SigillClient, SigillError, SigillKeyRefused, SigillUnreachable
-from sigill_sdk import _connection
+from sigill_sdk import _connection, _token_cli
 
 SYSTEM = "0f8b7c1e-5a34-4d0e-9a57-3f0b1c2d4e5f"
 PRIVATE = ec.derive_private_key(12345678901234567890, ec.SECP256R1())
@@ -342,3 +342,43 @@ def test_an_api_key_still_works_and_says_when_it_stops(caplog) -> None:
         caplog.clear()
         SigillClient(key)
         assert ("31 January 2027" in caplog.text) is told and key not in caplog.text
+
+
+# ------------------------------------------------- access for other tools
+
+def test_access_for_other_tools_is_given_and_tried_again(sigill, clock) -> None:
+    sigill.token_script = [503, httpx.ConnectError("away")]
+    client = _client(sigill)
+    assert client.access_token() == "access-3" == client.access_token()
+    sigill.token_script = [httpx.Response(401, json={"error": "invalid_client"})]
+    with pytest.raises(SigillKeyRefused):
+        _client(sigill).access_token()
+    sigill.token_script = [503] * 9
+    with pytest.raises(SigillUnreachable):
+        _client(sigill).access_token()
+    assert len(sigill.token_script) == 4  # five tries, then it is told
+
+
+def test_access_for_other_tools_keeps_to_the_time_given_and_the_wait_asked_for(sigill, clock) -> None:
+    sigill.token_script = [httpx.Response(429, headers={"Retry-After": "3"})]
+    start = clock[0]
+    assert _client(sigill).access_token() == "access-2"
+    assert clock[0] - start == 3
+    sigill.token_script = [503] * 5
+    client = SigillClient(KEY, http_client=httpx.Client(transport=httpx.MockTransport(sigill), base_url=BASE, timeout=0.1))
+    start = clock[0]
+    with pytest.raises(SigillUnreachable):
+        client.access_token()
+    assert clock[0] - start <= 0.1
+
+
+def test_the_command_prints_access_and_nothing_else(sigill, monkeypatch, capsys) -> None:
+    monkeypatch.setattr("sys.argv", ["sigill-access-token"])
+    monkeypatch.setattr(_token_cli, "SigillClient", lambda: _client(sigill))
+    assert _token_cli.main() == 0
+    assert capsys.readouterr() == ("access-1\n", "")
+    sigill.token_script = [httpx.Response(401, json={"error": "invalid_client", "error_description": "Disconnected."})]
+    assert _token_cli.main() == 1
+    assert capsys.readouterr() == ("", "Disconnected.\n")
+    monkeypatch.setattr(_token_cli, "SigillClient", lambda: _client(sigill, "sigill_old"))
+    assert _token_cli.main() == 1 and capsys.readouterr().out == ""

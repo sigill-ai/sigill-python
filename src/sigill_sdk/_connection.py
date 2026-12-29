@@ -218,6 +218,26 @@ class Connection:
     def post(self, path: str, **kwargs: Any) -> httpx.Response:
         return self._send("POST", path, **kwargs)
 
+    def access_token(self) -> str:
+        if self._access is None:
+            raise ValueError("Only a system's own key (sgk_…) gives access tokens.")
+        limit = max((v for v in self._http.timeout.as_dict().values() if v is not None), default=None)
+        deadline = None if limit is None else time.monotonic() + limit
+        attempt = 0
+        while True:
+            try:
+                return self._access.token(deadline)
+            except SigillUnreachable as e:
+                if attempt == len(RETRY_DELAYS):
+                    raise
+                pause = _retry_after(getattr(e, "response", None))
+                if pause is None:
+                    pause = RETRY_DELAYS[attempt] * random.uniform(0.5, 1.0)
+                if deadline is not None and deadline - time.monotonic() <= pause:
+                    raise
+                self._sleep(pause)
+                attempt += 1
+
     def renew(self) -> bool:
         """Drops the access held, so the next call asks for new. False for an API key, which has none."""
         if self._access is None:
