@@ -49,6 +49,7 @@ dependencies = [
 [project.scripts]
 sigill-mcp-gateway = "sigill_sdk._mcp_gateway:main"
 sigill-verify-run = "sigill_sdk._verify_cli:main"
+sigill-access-token = "sigill_sdk._token_cli:main"
 
 [project.optional-dependencies]
 # The policy engine host (CedarEngine). Pinned to the Wasmtime major the bundled Cedar module was checked with

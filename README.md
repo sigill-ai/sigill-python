@@ -54,6 +54,13 @@ The key itself is never sent. The SDK uses it to sign a short request, and gets 
 your code first uses Sigill. Any number of containers can share one key. Disconnect the system under Connections and
 its access ends at once.
 
+**From a shell**, or for a call the SDK does not make, print access for the next 15 minutes:
+
+```bash
+TOKEN=$(sigill-access-token)   # reads SIGILL_KEY; also client.access_token()
+curl -H "Authorization: Bearer $TOKEN" https://api.sigill.ai/seal/certificates
+```
+
 `SigillClient(api_key="sigill_...")` with one of the older API keys works until 31 January 2027.
 
 ## When Sigill cannot be reached

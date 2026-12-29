@@ -351,6 +351,11 @@ class SigillClient:
         seconds, and writes a warning to the ``sigill_sdk`` log when the answer is no."""
         return self._http.check()
 
+    def access_token(self) -> str:
+        """Access to Sigill's API for a call this SDK does not make, as ``Authorization: Bearer <token>``. It lasts 15
+        minutes at the most, so ask again for every job. Keep it out of logs. The command ``sigill-access-token`` prints it."""
+        return self._http.access_token()
+
     # ------------------------------------------------------------------ seal
 
     def seal(
