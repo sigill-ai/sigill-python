@@ -359,6 +359,19 @@ def test_access_for_other_tools_is_given_and_tried_again(sigill, clock) -> None:
     assert len(sigill.token_script) == 4  # five tries, then it is told
 
 
+def test_access_for_other_tools_keeps_to_the_time_given_and_the_wait_asked_for(sigill, clock) -> None:
+    sigill.token_script = [httpx.Response(429, headers={"Retry-After": "3"})]
+    start = clock[0]
+    assert _client(sigill).access_token() == "access-2"
+    assert clock[0] - start == 3
+    sigill.token_script = [503] * 5
+    client = SigillClient(KEY, http_client=httpx.Client(transport=httpx.MockTransport(sigill), base_url=BASE, timeout=0.1))
+    start = clock[0]
+    with pytest.raises(SigillUnreachable):
+        client.access_token()
+    assert clock[0] - start <= 0.1
+
+
 def test_the_command_prints_access_and_nothing_else(sigill, monkeypatch, capsys) -> None:
     monkeypatch.setattr("sys.argv", ["sigill-access-token"])
     monkeypatch.setattr(_token_cli, "SigillClient", lambda: _client(sigill))
