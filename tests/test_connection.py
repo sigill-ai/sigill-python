@@ -17,7 +17,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 
-from sigill_sdk import SigillBusy, SigillClient, SigillError, SigillKeyRefused, SigillUnreachable
+from sigill_sdk import AgentRunBundle, SigillBusy, SigillClient, SigillError, SigillKeyRefused, SigillUnreachable
 from sigill_sdk import _connection, _token_cli
 
 SYSTEM = "0f8b7c1e-5a34-4d0e-9a57-3f0b1c2d4e5f"
@@ -121,6 +121,24 @@ def test_the_key_is_read_from_the_environment(sigill, monkeypatch) -> None:
     monkeypatch.delenv("SIGILL_KEY")
     with pytest.raises(ValueError, match="SIGILL_KEY"):
         SigillClient()
+
+
+def test_checking_needs_no_key_and_nothing_else_is_sent_without_one(sigill, monkeypatch) -> None:
+    monkeypatch.setenv("SIGILL_KEY", KEY)  # not used
+    real = httpx.Client
+    monkeypatch.setattr("sigill_sdk._client.httpx.Client", lambda **o: real(transport=httpx.MockTransport(sigill), **o))
+    with SigillClient.for_checking(base_url=BASE) as client:
+        sigill.script = [404, httpx.Response(200, json={"cades": {"isValid": True}})]
+        assert client.lookup(b"a document") is None
+        client.verify_cades(b"a document", b"proof")
+        assert len(sigill.calls) == 2 and not any("Authorization" in r.headers for r in sigill.calls)
+
+        for needs_a_key in (lambda: _seal(client), lambda: client.get_evidence_record(b"a document"), client.access_token,
+                            lambda: client.deliver_agent_run(AgentRunBundle(None, None, []))):
+            with pytest.raises(SigillKeyRefused, match="No key"):
+                needs_a_key()
+        assert client.check_connection().problem.startswith("No key")
+        assert len(sigill.calls) == 2 and sigill.asked == []
 
 
 @pytest.mark.parametrize("bad", [KEY[:-3], KEY + "AAAA", "sgk_", KEY[:-1] + "!", "sgk_" + "A" * 64, f'"{KEY}"', f"SIGILL_KEY={KEY}"])

@@ -346,6 +346,18 @@ class SigillClient:
         self._http = Connection(http, system, audience, lambda s: _retry_sleep(s))
         self._owns_http = http_client is None
 
+    @classmethod
+    def for_checking(cls, *, base_url: str = DEFAULT_BASE_URL, timeout: float = 30.0) -> SigillClient:
+        """A client for whoever is handed a file to check: no account and no key. It can verify runs, envelopes and seals,
+        and look up published artifacts. Everything else raises :class:`SigillKeyRefused` before anything is sent.
+        A key in ``SIGILL_KEY`` is not used."""
+        client = cls.__new__(cls)
+        client._base_url = base_url.rstrip("/")
+        http = httpx.Client(base_url=client._base_url, timeout=timeout)
+        client._http = Connection(http, None, client._base_url, lambda s: _retry_sleep(s), checks_only=True)
+        client._owns_http = True
+        return client
+
     def check_connection(self) -> ConnectionCheck:
         """Does the key work, and is Sigill there? For the start of a program: never raises, waits at most about ten
         seconds, and writes a warning to the ``sigill_sdk`` log when the answer is no."""
@@ -989,6 +1001,7 @@ class SigillClient:
         :param bundle: the run, e.g. ``run.to_bundle()`` or a stored bundle."""
         if bundle is None:
             raise ValueError("bundle is required.")
+        self._http.may_send("/api/agent-evidence/artifacts")
         items = ([("control artifact", bundle.control_artifact)] if bundle.control_artifact is not None else []) + \
             [(f"seq {a.seq}", a) for a in sorted(bundle.artifacts, key=lambda a: (a.seq is None, a.seq or 0))]
         run_id: Optional[str] = None

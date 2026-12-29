@@ -512,9 +512,10 @@ evaluation = verifier_client.seal_control_evaluation(ControlEvaluationRequest(
 open("run.json", "w").write(bundle.with_evaluations(evaluation).to_json())
 ```
 
-Later, anyone holding the bundle can verify it:
+Later, anyone holding the bundle can verify it, without an account or a key:
 
 ```python
+client = SigillClient.for_checking()
 result = client.verify_agent_run(AgentRunBundle.parse(open("run.json").read()))
 # result.verdict     -> "run_finalized" | "run_open" | "run_invalid"
 # result.checks      -> correlation, sequence, chain, envelope, signatures,

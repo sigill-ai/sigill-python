@@ -29,6 +29,9 @@ from sigill_sdk._errors import ApiKeyRefused, SigillBusy, SigillKeyRefused, Sigi
 
 KEY_VARIABLE = "SIGILL_KEY"
 KEY_PREFIX = "sgk_"
+NO_KEY = f"No key. Connect your system under Connections at sigill.ai and set {KEY_VARIABLE}."
+# What Sigill answers without a key: checking, and the public lookup. Digests and signatures only.
+CHECKS = ("/seal/verify-objects", "/seal/verify-hash", "/api/lookup/")
 _log = logging.getLogger("sigill_sdk")
 
 # Growing pauses between attempts, spread out so that many containers do not come back at the same moment.
@@ -205,12 +208,16 @@ class Connection:
     """The few calls the client makes, with access and patience added. Used like the ``httpx.Client`` inside it."""
 
     def __init__(self, http: httpx.Client, key: SystemKey | None, audience: str,
-                 sleep: Callable[[float], None]) -> None:
-        self._http, self._sleep = http, sleep
+                 sleep: Callable[[float], None], checks_only: bool = False) -> None:
+        self._http, self._sleep, self._checks_only = http, sleep, checks_only
         self._access = _Access(key, http, audience) if key is not None else None
 
     def close(self) -> None:
         self._http.close()
+
+    def may_send(self, path: str) -> None:
+        if self._checks_only and not path.startswith(CHECKS):
+            raise SigillKeyRefused(NO_KEY)
 
     def get(self, path: str, **kwargs: Any) -> httpx.Response:
         return self._send("GET", path, **kwargs)
@@ -219,6 +226,8 @@ class Connection:
         return self._send("POST", path, **kwargs)
 
     def access_token(self) -> str:
+        if self._checks_only:
+            raise SigillKeyRefused(NO_KEY)
         if self._access is None:
             raise ValueError("Only a system's own key (sgk_…) gives access tokens.")
         limit = max((v for v in self._http.timeout.as_dict().values() if v is not None), default=None)
@@ -247,11 +256,13 @@ class Connection:
 
     def stream(self, method: str, path: str, *, timeout: float, headers: dict, **kwargs: Any) -> Any:
         """One attempt: whoever streams has a deadline and a way of trying again of its own."""
+        self.may_send(path)
         if self._access is not None:
             headers = {**headers, "Authorization": f"Bearer {self._access.token(time.monotonic() + timeout)}"}
         return self._http.stream(method, path, timeout=timeout, headers=headers, **kwargs)
 
     def _send(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
+        self.may_send(path)
         # Built once, so that every attempt is the same request, byte for byte. A request that makes something carries a
         # key of its own: however often it is sent, Sigill makes one timestamp or seal, and counts one.
         request = self._http.build_request(method, path, **kwargs)
@@ -277,6 +288,8 @@ class Connection:
                 error.__cause__ = e
             if resp is not None:
                 if resp.status_code == 401:
+                    if self._checks_only:
+                        raise SigillKeyRefused(NO_KEY)
                     if self._access is None:
                         raise ApiKeyRefused(resp)
                     if renewed:
@@ -308,6 +321,8 @@ class Connection:
             attempt += 1
 
     def check(self) -> ConnectionCheck:
+        if self._checks_only:
+            return self._not(ConnectionCheck(False, NO_KEY))
         try:
             if self._access is not None:
                 self._access.token(time.monotonic() + 5.0)
@@ -344,6 +359,6 @@ def key_from(api_key: str | None, http_client: httpx.Client | None) -> str | Non
         return None
     key = os.environ.get(KEY_VARIABLE, "").strip()
     if not key:
-        raise ValueError(f"No key. Connect your system under Connections at sigill.ai and set {KEY_VARIABLE}.")
+        raise ValueError(NO_KEY)
     SystemKey(key)  # raises unless it is one: what is in SIGILL_KEY is never sent as if it were an API key
     return key
