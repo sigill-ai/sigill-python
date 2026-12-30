@@ -417,6 +417,11 @@ def test_an_engine_whose_version_fails_fails_the_comparison() -> None:
     with pytest.raises(PolicyEngineError, match="^The policy engine failed: no module$"):
         AgentPolicy.compare_enforcement(control, events, doc, Broken("4.14.0"))
 
+    # Not asked for when the run itself rules the comparison out: the answer is the same with or without a core.
+    run, doc = _load("e24-engine-inconsistent")
+    control, events = _artifacts(run, doc)
+    assert AgentPolicy.compare_enforcement(control, events, doc, Broken("4.14.0"))["notPerformed"] == "engine_inconsistent"
+
 
 def test_the_core_free_path_refuses_what_compare_refuses() -> None:
     from sigill_sdk._agent_compare import member_problems

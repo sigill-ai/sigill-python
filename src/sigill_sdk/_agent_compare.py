@@ -217,8 +217,9 @@ def compare(control: AgentRunArtifact, events: Sequence[AgentRunArtifact], docum
     correlation_id = _str(control.envelope["activity"]["correlationId"])
     p = _Prefix([(a.envelope, a.object_digests) for a in events])
     engine = _Surfaced(engine)
-    mine = f"cedar-policy@{engine.version}"  # read up front: an engine whose version fails fails the comparison
-    not_performed, recorded = _expected_state(p, lambda: mine)
+    not_performed, recorded = _expected_state(p, lambda: f"cedar-policy@{engine.version}")
+    if not_performed is None:
+        engine.version  # noqa: B018 — a performed comparison names this core, so a failing version fails it
     return _compare(p, control, document, engine, not_performed, recorded, agent_id, correlation_id)
 
 
